@@ -1,0 +1,112 @@
+export type Mood = 'daily' | 'big' | 'stale'
+
+// What Token-chan says: her mood (it picks the face), the line beside her
+// ears, and up to four lines under it.
+// What she does while she speaks; each tip has its own.
+export type Anim =
+  | 'hearts'
+  | 'squish'
+  | 'sleep'
+  | 'paws'
+  | 'sparks'
+  | 'kittens'
+  | 'alarm'
+  | 'knead'
+
+// `isPhoto` asks for the test picture in true pixels in place of her drawing.
+export type Note = {
+  mood: Mood
+  anim: Anim
+  title: string
+  lines: string[]
+  isPhoto?: true
+  // The session's figures: its lines stand still and she stays longer.
+  isStats?: true
+  // The figures as rows of a name and its words, the advice first; drawn
+  // whole, in place of the ticker.
+  // A third value of true marks a row worth a look: a blinking red mark.
+  table?: [string, string, boolean?][]
+  // What her conclusion advises doing: the slash command the menu's first
+  // digit runs, and how it reads on the button.
+  act?: { command: string; args?: string; face: string }
+  // Set on statistics of several days, counted from the journals: how many.
+  period?: number
+  // How much she has eaten, 0 to 1, from the session's size against the
+  // heavy-session trigger: the fuller, the rounder and lazier she is drawn.
+  fat?: number
+  // What she calls out after «Семпай!», picked when the note is shown;
+  // `shoutId` tells one showing from the next, so the call runs in again.
+  shout?: string
+  shoutId?: number
+  // Seconds until she folds away, set while the last of them are counted.
+  hidesIn?: number
+  // The word in the rule above her message, in place of the one her mood picks.
+  tag?: string
+  // «♡ Сэкономила»'s chart, drawn above its table; absent from older notes.
+  chart?: Chart
+}
+
+// What «♡ Сэкономила»'s chart is drawn from: one point a calendar day, oldest
+// first, today last, in dollars at API prices. `spent` is the journals'
+// ledger's, `saved` her compactions'. Plain numbers, as the note is kept in
+// the session's state. `isSpentMissing` when the ledger could not be read.
+export type Chart = { days: string[]; spent: number[]; saved: number[]; isSpentMissing?: true }
+
+// The compaction she made on her own while the person was away, kept until
+// they are back: the sizes before and after, in tokens, and when.
+export type Slept = { before: number; after?: number; at: number }
+
+// What her own compactions saved, an estimate at API prices: dollars, tokens
+// not read or written again (less the compactions' own), and how many.
+export type Saved = { usd: number; tokens: number; count: number }
+
+// How she is drawn: six dots a cell (sextant glyphs), or two (half blocks) for
+// a terminal whose font has no sextants.
+export type Style = 'fine' | 'blocks'
+
+// How her message runs: `v` line after line, `h` as one running row.
+export type Ticker = 'v' | 'h'
+
+// Her colours: `neko` pink and white, `term` a green phosphor terminal.
+// `sakura` is night blue with pale pink, `cyber` neon magenta and cyan,
+// `theme` the person's own Claude Code theme.
+export type Skin = 'neko' | 'term' | 'sakura' | 'cyber' | 'theme'
+
+// `full`: the whole band; `mini`: she peeks over the edge beside three rows.
+export type Size = 'full' | 'mini'
+
+// Which page of her menu the digits press: the actions, or the settings.
+// `period` is where the statistics' span is picked.
+export type Page = 'main' | 'settings' | 'period'
+
+// Where the person is in the menu, as its map marks it: her message (`home`),
+// the statistics' choice, one of the three statistics, or the settings.
+export type Place = 'home' | 'stats' | 'session' | 'days' | 'saved' | 'settings'
+
+declare module 'claude-code' {
+  interface PluginState {
+    // bigAt: when she last spoke of a heavy session, in ms; 0 for never.
+    'token-chan': {
+      note: Note | null
+      style: Style
+      bigAt: number
+      ticker: Ticker
+      skin: Skin
+      size: Size
+      page: Page
+      // From how many thousand tokens she speaks of a heavy session, and of
+      // a cold cache.
+      bigK: number
+      staleK: number
+      // Whether she compacts the conversation herself before the cache goes
+      // cold; this session only.
+      autoCompact: boolean
+      // Her compaction while the person was away, until she has told of it.
+      slept: Slept | null
+      // What her compactions saved in this session.
+      savedSession: Saved
+      // Whether the menu's map is drawn beside the band while the menu is walked.
+      mapOn: boolean
+    }
+  }
+}

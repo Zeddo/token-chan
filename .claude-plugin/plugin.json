@@ -1,0 +1,8 @@
+{
+  "name": "token-chan",
+  "version": "0.1.0",
+  "description": "A kawaii neko girl above the prompt who helps you spend fewer Claude Code tokens: warns of a heavy session and a cold prompt cache, compacts before the cache goes cold, shows what she saved. Her lines are in Russian",
+  "author": { "name": "Zeddo", "url": "https://github.com/Zeddo" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

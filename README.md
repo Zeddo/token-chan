@@ -1,0 +1,168 @@
+# token-chan
+
+A plugin for Claude Code: a kawaii neko girl who lives above the prompt and
+helps you spend fewer tokens. She says when a session gets heavy or the prompt
+cache has gone cold, compacts the conversation herself before the cache
+expires, and shows what that saved you, with a chart.
+
+She is drawn in the terminal's own character cells and animated. **Her lines
+are in Russian.** Русская версия этого текста: [README.ru.md](README.ru.md).
+
+## Install
+
+At the prompt of a Claude Code session:
+
+```
+/plugin install token-chan --marketplace Zeddo/token-chan
+```
+
+Answer `y` to add the marketplace, then pick where to install her: for you in
+every project, or for one project. From a shell, the same in one line:
+
+```
+claude plugin install token-chan --marketplace Zeddo/token-chan
+```
+
+You need:
+
+- **Claude Code 2.1.275 or later.**
+- **Python 3**, only for the statistics over days and the spending line of the
+  chart. Everything else works without it.
+- **A font with sextant characters** for her picture (WezTerm draws them
+  itself). If you see boxes instead of a girl, type `/token-chan blocks`.
+
+## How to use her
+
+She comes by herself when there is something to say, and folds away after a
+few seconds, counting the last ones aloud. `/token-chan` calls her at any time
+with the next tip.
+
+Under her message is a row of buttons. **Click a button, or type its digit into
+an empty prompt.** The hint under the buttons says which digits work right now.
+
+### The menu
+
+```
+♡ menu (her message)
+├ ≡ Statistics
+│ ├ Session · 7 · 14 · 30 days
+│ └ ♡ Saved (the chart)
+├ ⚙ Settings
+│ └ skin · size · ticker · strictness · map
+└ tip · compact · agent · hide
+```
+
+- **Digits 1, 2 and 3 never move.** On every one of her messages, 1 is
+  «≡ Статистика» (statistics), 2 is «⚙ Настройки» (settings), 3 is «✕ Скрыть»
+  (hide). What the message itself offers comes after them: «⇣ Сжать» (compact),
+  «♡ Агент» (make an agent), «Совет →» (next tip), «Так надо, молчи» (this
+  session must be long, stop telling me).
+- **«← Назад» always goes one step up.** From a statistic to the choice of
+  statistics, from there back to her message. If there is no message behind
+  (you opened the statistic with a command), it closes her.
+- **The line above her message shows where you are**, for example
+  `── ♡ меню › статистика › 30 дн.`.
+- **A map of the menu opens on the right** while you walk the menu: it marks
+  where you are with «◀» and lights the way there. It needs a wide window,
+  about 140 columns; in a narrower one only the line above shows the way.
+  To turn it off: Settings → «Карта: да».
+
+### Settings
+
+Every setting is one button; each press steps to the next value, and she
+remembers it across sessions.
+
+| Button | What it changes |
+| --- | --- |
+| «Скин» | colours: `neko` pink and white, `term` green phosphor, `sakura` night blue, `cyber` neon, `theme` your Claude Code theme |
+| «Вид» | full picture, or `mini`: she peeks over the edge beside a few rows |
+| «Лента» | her message line by line (↓) or as one running row (→) |
+| «Ворчу» | from how big a session she warns: strict 100k, normal 150k, soft 250k tokens |
+| «Карта» | the menu's map on the right, on or off |
+
+## What she does
+
+- **Heavy session.** From 150k tokens of context (see «Ворчу») she says so, at
+  most once in 45 minutes, and offers to have an agent made for the routine
+  work.
+- **Cold cache.** After a pause longer than the prompt cache lives, with 80k
+  tokens or more in the context, she says what the next message will cost and
+  suggests `/compact` or a new session.
+- **Daily tip.** Once a day, one of six tips in turn: `/clear` between tasks,
+  `/compact`, pauses and the cache, subagents, a cheaper model, agents and bots.
+- **A word to the model.** From 100k tokens Claude is told to spare the context
+  too: delegate heavy reading, never read large files whole.
+- **Compacting before the cache goes cold.** You walk away from a conversation
+  of 100k tokens or more, and the one-hour prompt cache is about to expire:
+  three minutes before it does, she compacts the conversation herself, while
+  reading it is still cheap. When you are back she says so, with the size
+  before and after. Never while Claude answers, an agent works or a question
+  waits on you; once per pause; never on the five-minute cache. Off for one
+  session: `/token-chan nocompact`.
+- **A «⇣ Сжать» button** on her heavy-session and cold-cache warnings. Pressed
+  while Claude answers, it compacts as soon as the answer is done.
+- **What every summary keeps.** Whoever compacts (your `/compact`, Claude Code
+  at its threshold or after a pause, or she herself), the summary is told to
+  keep your decisions and why, file paths, open tasks and the next step, what
+  you asked to remember or avoid, exact figures and commands. Your own words
+  after `/compact` come first.
+- **What she saved.** Statistics → «♡ Сэкономила» (or `/token-chan saved`):
+  dollars and tokens her own compactions saved, for the session, today, 7 and
+  30 days and in all; also a row «Экономия» in the session's and the days'
+  statistics. An estimate at API prices (`tools/prices.json`), not a bill.
+- **A chart of it.** Above that table, a line chart in braille dots of the last
+  30 days as running totals: in grey what you would have spent without her, in
+  her colour what you did spend; the dotted gap between the lines is what she
+  saved. On a phone it is left out.
+- **Neko mimi mode.** After a compaction she shows her paws and kneads.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `/token-chan` | the next tip |
+| `/token-chan stats` | this session's statistics |
+| `/token-chan days 30` | statistics over the last days, from the session journals |
+| `/token-chan saved` | what her compactions saved |
+| `/token-chan chart`, `/token-chan chart 14` | the savings chart over 30 days or the days given (2 to 365) |
+| `/token-chan nocompact`, `/token-chan autocompact` | stop or resume compacting before the cache goes cold, this session |
+| `/token-chan limit 200 100` | warn of a heavy session from 200k tokens, of a cold cache from 100k |
+| `/token-chan neko`, `term`, `sakura`, `cyber`, `theme` | skin |
+| `/token-chan mini`, `/token-chan full` | size |
+| `/token-chan fine`, `/token-chan blocks` | drawing style: six dots a cell, or half blocks |
+| `/token-chan hide` | hide her |
+| `/token-chan big`, `/token-chan stale` | examples of the two warnings |
+| `/token-chan tour` | every stage of hers in turn, with made-up figures |
+| `/token-chan nyan` | neko mimi mode |
+| `/token-chan photo` | checks whether the terminal draws real images |
+
+## Privacy
+
+She sends nothing anywhere: no account, no e-mail, no analytics. The session's
+figures come from Claude Code itself. The days' figures come from the session
+journals on your own computer, read by `tools/scan.py` and kept in `data/`
+inside the plugin's folder. Her settings and savings stay in Claude Code's
+local store.
+
+## Tests
+
+```
+claude plugin test token-chan
+```
+
+- `tests/compact.test.ts` runs her compaction on a mocked clock: no hour of
+  waiting.
+- `tests/chart.test.ts` checks the braille chart and draws it above
+  «♡ Сэкономила» on each surface.
+- `tests/navigation.test.ts` checks the digits that never move, «← Назад», the
+  line that shows the way and the map.
+
+## Credits
+
+The colour wave comes from
+[rainbow-spinner](https://github.com/Wizard1209/rainbow-spinner): the same
+stepping through a ring of colours, here in pastel pink and white.
+
+## Licence
+
+MIT

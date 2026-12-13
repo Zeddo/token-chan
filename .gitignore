@@ -1,0 +1,7 @@
+# What tools/scan.py counts from this computer's session journals: personal,
+# and made again on each computer.
+data/
+
+*.log
+.DS_Store
+Thumbs.db
