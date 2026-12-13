@@ -2,6 +2,11 @@
 
 [English](README.md) · [Русский](README.ru.md) · Español
 
+<p align="center">
+  <img src="docs/token-chan.gif" width="560" alt="Token-chan: una chica neko rosa animada, dibujada con caracteres de la terminal">
+</p>
+<p align="center"><sub>Dibujada por el propio código del plugin, cuadro por cuadro, como la muestra la terminal.</sub></p>
+
 Un plugin para Claude Code: una chica neko kawaii que vive sobre la línea de
 entrada y te ayuda a gastar menos tokens. Te avisa cuando una sesión se vuelve
 pesada o cuando la caché de prompts se enfrió, compacta la conversación ella
@@ -39,6 +44,23 @@ Necesitas:
 - **Una fuente con caracteres sextantes** para su dibujo (WezTerm los dibuja
   por sí mismo). Si ves cuadritos en vez de una chica, escribe
   `/token-chan blocks`.
+
+**Terminales.** Probada en WezTerm en Windows. Las demás terminales todavía no
+se probaron: si en la tuya se ve mal,
+[abre un issue](https://github.com/Zeddo/token-chan/issues) con una captura y
+el nombre de la terminal. Ahí también van deseos y errores.
+
+### Actualizar
+
+Las versiones nuevas salen aquí, en GitHub. Los marketplaces de terceros, como
+este, no se actualizan solos por defecto. En una terminal:
+
+```
+claude plugin marketplace update token-chan
+claude plugin update token-chan@token-chan
+```
+
+Luego reinicia Claude Code.
 
 ## Cómo usarla
 

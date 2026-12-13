@@ -1,6 +1,11 @@
-# token-chan
+# Token-chan
 
 English · [Русский](README.ru.md) · [Español](README.es.md)
+
+<p align="center">
+  <img src="docs/token-chan.gif" width="560" alt="Token-chan: an animated pink neko girl drawn in terminal character cells">
+</p>
+<p align="center"><sub>Drawn by the plugin's own code, frame by frame, the way a terminal shows her.</sub></p>
 
 A plugin for Claude Code: a kawaii neko girl who lives above the prompt and
 helps you spend fewer tokens. She says when a session gets heavy or the prompt
@@ -8,8 +13,8 @@ cache has gone cold, compacts the conversation herself before the cache
 expires, and shows what that saved you, with a chart.
 
 She is drawn in the terminal's own character cells and animated. **She speaks
-English by default, and Russian and Spanish too.** To switch, press Settings →
-«Language: EN» until it shows the language you want, or type
+English by default, and Russian and Spanish too.** To switch, press "⚙ Settings →", then
+"Language: EN" until it shows the language you want, or type
 `/token-chan lang ru` (or `es`, or `en` to come back). She remembers the choice
 across sessions.
 
@@ -35,6 +40,23 @@ You need:
   chart. Everything else works without it.
 - **A font with sextant characters** for her picture (WezTerm draws them
   itself). If you see boxes instead of a girl, type `/token-chan blocks`.
+
+**Terminals.** She is checked in WezTerm on Windows. Other terminals are not
+checked yet: if she looks wrong in yours, please
+[open an issue](https://github.com/Zeddo/token-chan/issues) with a screenshot
+and the terminal's name. Wishes and bugs go there too.
+
+### Update
+
+New versions come out here on GitHub. Third-party marketplaces like this one
+do not update by themselves by default. In a shell:
+
+```
+claude plugin marketplace update token-chan
+claude plugin update token-chan@token-chan
+```
+
+Then restart Claude Code.
 
 ## How to use her
 

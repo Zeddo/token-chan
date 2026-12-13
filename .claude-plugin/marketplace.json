@@ -1,6 +1,9 @@
 {
   "name": "token-chan",
   "owner": { "name": "Zeddo", "url": "https://github.com/Zeddo" },
+  "metadata": {
+    "description": "Token-chan: a kawaii neko girl above the Claude Code prompt who helps you spend fewer tokens"
+  },
   "plugins": [
     {
       "name": "token-chan",
