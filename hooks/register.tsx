@@ -1154,8 +1154,11 @@ let precomputed: SessionCompacted['usage']
 // compaction, each request of the main conversation reads `after` tokens where
 // it would have read `before`. The first one writes the new conversation to
 // the cache, where the old one would have been read, or, past `coldAt` (when
-// the old cache would have gone cold), written again whole. The compaction's
-// own price is taken off at once. A compaction not counted ends the count.
+// the old cache would have gone cold), written again whole. Her own
+// compaction's price is taken off at once: she chose to spend it. Claude
+// Code's is taken off with that first request, when what it brought is known:
+// a session nobody comes back to books none of it, as that compaction was
+// Claude Code's to make, not hers. A compaction not counted ends the count.
 type Episode = {
   before: number
   after: number
@@ -1166,8 +1169,102 @@ type Episode = {
   // Set at the first turn after: whether the old cache would have been cold.
   isCold?: boolean
   isFirstDone?: boolean
+  // Claude Code's compaction's price, until the first request books it.
+  cost?: Saved
 }
 let episode: Episode | undefined
+// The count is kept in the store under the session's id as well, so that her
+// module loaded again (as after a compaction or an update) goes on with it and
+// never books its first request twice. Read once, at the first turn.
+const EPISODES_KEY = 'episodes'
+let isEpisodeRead = false
+// What she booked, newest last, for the question «where did this come from»:
+// each compaction she counts, and each sum added to the day.
+const LOG_KEY = 'savedLog'
+const LOG_LENGTH = 80
+// What the sum waiting in `owed` is made of.
+const owedWhy = new Set<string>()
+
+const sessionIdOf = async ($: EngineInterface): Promise<string> => {
+  try {
+    return (await $.session.id()) || '?'
+  } catch {
+    return '?'
+  }
+}
+
+// Stored episodes older than two days are dropped: no session waits so long.
+const asEpisodes = (raw: unknown, now: number): Record<string, Episode & { at: number }> => {
+  const kept: Record<string, Episode & { at: number }> = {}
+
+  if (raw !== null && typeof raw === 'object') {
+    for (const [id, one] of Object.entries(raw as Record<string, Episode & { at: number }>)) {
+      if (one !== null && typeof one === 'object' && now - (Number(one.at) || 0) < 2 * DAY_MS) {
+        kept[id] = one
+      }
+    }
+  }
+
+  return kept
+}
+
+async function saveEpisode($: EngineInterface): Promise<void> {
+  try {
+    const id = await sessionIdOf($)
+    const now = await $.clock.now()
+    const all = asEpisodes(await $.store.get(EPISODES_KEY), now)
+
+    if (episode === undefined) {
+      delete all[id]
+    } else {
+      all[id] = { ...episode, at: now }
+    }
+
+    await $.store.set(EPISODES_KEY, all)
+  } catch {
+    // Kept in memory all the same.
+  }
+}
+
+// The episode of this session, as the store kept it, once per load.
+async function loadEpisode($: EngineInterface): Promise<void> {
+  if (isEpisodeRead) {
+    return
+  }
+
+  isEpisodeRead = true
+
+  if (episode !== undefined) {
+    return
+  }
+
+  try {
+    const kept = asEpisodes(await $.store.get(EPISODES_KEY), await $.clock.now())[await sessionIdOf($)]
+
+    if (kept?.price !== undefined) {
+      const { at: _at, ...rest } = kept
+
+      episode = rest
+    }
+  } catch {
+    // Nothing kept: nothing to go on with.
+  }
+}
+
+async function log($: EngineInterface, entry: Record<string, unknown>): Promise<void> {
+  try {
+    const raw = await $.store.get(LOG_KEY)
+    const list = Array.isArray(raw) ? raw.slice(-(LOG_LENGTH - 1)) : []
+    const at = new Date(await $.clock.now()).toISOString()
+
+    list.push({ at, session: (await sessionIdOf($)).slice(0, 8), ...entry })
+    await $.store.set(LOG_KEY, list)
+  } catch {
+    // The log never stands in her count's way.
+  }
+}
+
+const cents = (usd: number): number => Math.round(usd * 10_000) / 10_000
 // The model of the main conversation's last request: its prices count.
 let lastModel: string | undefined
 // What was saved since it was last kept.
@@ -1182,12 +1279,13 @@ const AFTER_GUESS = 30 * K
 const PING_GUESS = 500
 
 // A counted compaction is done, hers or Claude Code's while the person is
-// away: its price is taken off and the count begins.
+// away: the count begins, and her own price is taken off at once.
 async function credit(
   $: EngineInterface,
   done: SessionCompactResult,
   before: number,
   cache: SessionUsage['promptCache'],
+  by: 'away' | 'press' | 'claude',
 ): Promise<void> {
   if (done.skip !== undefined) {
     return
@@ -1214,19 +1312,40 @@ async function credit(
         used.cache_read_input_tokens * price.cacheRead +
         used.cache_creation_input_tokens * price.cacheWrite1h) / PER_MILLION
 
-  owed = plus(owed, { usd: -spentUsd, tokens: -spentTokens, count: 1 })
+  const cost: Saved = { usd: -spentUsd, tokens: -spentTokens, count: 1 }
+
   episode = {
     before: was,
     after,
     price,
     write: cache?.ttl === '5m' ? price.cacheWrite5m : price.cacheWrite1h,
     ...(cache?.expiresAt === undefined ? {} : { coldAt: cache.expiresAt }),
+    ...(by === 'claude' ? { cost } : {}),
   }
+  await log($, {
+    what: 'compaction',
+    by,
+    before: was,
+    after,
+    usd: cents(-spentUsd),
+    tokens: -spentTokens,
+    ...(by === 'claude' ? { booked: 'with the first request after' } : {}),
+  })
+
+  if (by !== 'claude') {
+    owed = plus(owed, cost)
+    owedWhy.add(by)
+  }
+
+  await saveEpisode($)
   await keep($)
 }
 
-// One request of the main conversation while a compaction counts.
-function accrue(): void {
+// One request of the main conversation while a compaction counts. The first
+// books what the compaction brought, and Claude Code's price with it.
+async function accrue($: EngineInterface): Promise<void> {
+  await loadEpisode($)
+
   if (episode === undefined) {
     return
   }
@@ -1234,23 +1353,45 @@ function accrue(): void {
   const { before, after, price, write } = episode
   let usd = ((before - after) * price.cacheRead) / PER_MILLION
 
+  owedWhy.add('requests')
+
   if (episode.isFirstDone !== true) {
     episode.isFirstDone = true
     usd = ((episode.isCold === true ? before * write : before * price.cacheRead) - after * write) / PER_MILLION
+
+    if (episode.cost !== undefined) {
+      owed = plus(owed, episode.cost)
+      owedWhy.add('claude')
+      delete episode.cost
+    }
+
+    await saveEpisode($)
   }
 
   owed = plus(owed, { usd, tokens: before - after, count: 0 })
 }
 
+// The count ends: someone else's compaction, not hers to count.
+async function endEpisode($: EngineInterface): Promise<void> {
+  if (episode === undefined) {
+    return
+  }
+
+  episode = undefined
+  await saveEpisode($)
+}
+
 // What was saved goes into the session's figure and the day's record.
 async function keep($: EngineInterface): Promise<void> {
-  if (owed.count === 0 && owed.usd === 0 && owed.tokens === 0) {
+  if (owed.count === 0 && owed.usd === 0 && owed.tokens === 0 && !owed.pings) {
     return
   }
 
   const add = owed
+  const why = [...owedWhy]
 
   owed = NO_SAVING
+  owedWhy.clear()
   await update($, savedSession, was => plus(was, add))
 
   const day = dayOf(await $.clock.now())
@@ -1258,6 +1399,7 @@ async function keep($: EngineInterface): Promise<void> {
 
   days[day] = plus(days[day] ?? NO_SAVING, add)
   await $.store.set(SAVED_KEY, days)
+  await log($, { what: 'booked', day, why, usd: cents(add.usd), tokens: add.tokens, count: add.count, ...(add.pings ? { pings: add.pings } : {}) })
 }
 // «Сжать» pressed while Claude answers: done once the turn has ended.
 let isCompactQueued = false
@@ -1543,7 +1685,7 @@ async function compactAway(
   try {
     const done = await $.session.compact({ instructions: KEEP })
 
-    await credit($, done, tokens, cache)
+    await credit($, done, tokens, cache, 'away')
 
     if (done.skip === undefined) {
       lastCompactAt = await $.clock.now()
@@ -1671,6 +1813,7 @@ async function spendPing($: EngineInterface, used: TurnUsage | undefined): Promi
   }
 
   owed = plus(owed, { usd: -spentUsd, tokens: -spentTokens, count: 0, pings: 1 })
+  owedWhy.add('ping')
 
   if (warmth !== undefined) {
     warmth.usd += spentUsd
@@ -1703,6 +1846,7 @@ async function welcomeWarm(
 
   if (price !== undefined) {
     owed = plus(owed, { usd: (kept.tokens * (price.cacheWrite1h - price.cacheRead)) / PER_MILLION, tokens: 0, count: 0 })
+    owedWhy.add('warm')
     await keep($)
   }
 
@@ -1727,7 +1871,7 @@ async function pressCompact($: EngineInterface): Promise<void> {
   try {
     const done = await $.session.compact({ instructions: KEEP })
 
-    await credit($, done, usage.context.tokens ?? 0, usage.promptCache)
+    await credit($, done, usage.context.tokens ?? 0, usage.promptCache, 'press')
   } finally {
     ownCompact = undefined
   }
@@ -2478,6 +2622,28 @@ export const register: Register = on => {
         precomputed = done.usage
       }
 
+      // A compaction counted as the main conversation's must have been its
+      // size: another loop's, come without its id, is no absence of the person.
+      if (away !== undefined && done.skip === undefined && done.tokensBefore !== undefined && away.tokens > 0) {
+        const ratio = done.tokensBefore / away.tokens
+
+        if (ratio < 0.7 || ratio > 1.4) {
+          await log($, { what: 'not counted: not the main conversation’s size', before: done.tokensBefore, main: away.tokens })
+          away = undefined
+        }
+      }
+
+      if (e.trigger !== 'precompute') {
+        await log($, {
+          what: 'compaction seen',
+          trigger: e.trigger,
+          loop: e.agentId ?? 'main',
+          ...(ownCompact === undefined ? {} : { hers: ownCompact }),
+          away: away !== undefined,
+          ...(done.skip === undefined ? { before: done.tokensBefore, after: done.tokensAfter } : { skip: done.skip }),
+        })
+      }
+
       if (done.skip === undefined && e.trigger !== 'precompute' && isMain) {
         const now = await $.clock.now()
 
@@ -2489,14 +2655,14 @@ export const register: Register = on => {
         // Someone else's compaction: what follows is no longer counted, unless
         // it is Claude Code's while the person is away.
         if (ownCompact === undefined) {
-          episode = undefined
+          await endEpisode($)
         }
 
         if (away !== undefined) {
           // Reused, the summary reports no cost: the one written ahead had it.
           const paid = done.usage === undefined && precomputed !== undefined ? { ...done, usage: precomputed } : done
 
-          await credit($, paid, away.tokens, away.cache)
+          await credit($, paid, away.tokens, away.cache, 'claude')
 
           const told: Slept = { before: done.tokensBefore ?? away.tokens, at: now, by: 'claude' }
 
@@ -2564,6 +2730,10 @@ export const register: Register = on => {
       }
     }
 
+    if (e.agentId === undefined) {
+      await loadEpisode($)
+    }
+
     if (e.agentId === undefined && episode !== undefined && episode.isCold === undefined) {
       try {
         episode.isCold = episode.coldAt !== undefined && (await $.clock.now()) >= episode.coldAt
@@ -2580,7 +2750,7 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) {
       lastModel = e.model
-      accrue()
+      await accrue($)
     }
 
     return yield* next(e)

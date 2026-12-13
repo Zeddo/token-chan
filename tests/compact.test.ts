@@ -56,6 +56,9 @@ type World = {
   prompts: { text: string; context?: readonly string[] }[]
   // Set, a summary written ahead of time waits for it: a compaction under way.
   hold?: Promise<void>
+  // Set, the size a compaction reports before it, in place of the
+  // conversation's: another loop's compaction come without its id.
+  reported?: number
   // Her store, as she keeps it.
   kept: Map<string, unknown>
 }
@@ -97,7 +100,7 @@ function engine(on: On, clock: Clock, setup: Setup = {}): World {
   on('session.info', () => ({ value: { state: { status: w.status } } }) as never)
   on('session.usage', () => ({ value: usage(w, clock) }) as never)
   on('session.compact', async (_, e) => {
-    const before = w.tokens
+    const before = w.reported ?? w.tokens
 
     w.compactions.push(
       e.instructions === undefined
@@ -652,6 +655,61 @@ test('«Экономия» counts Claude Code\'s compaction while away: the rewr
 
   expect(last?.title ?? '').toContain('сжатия сэкономили ≈ $1.81')
   expect(last?.table?.[0]?.[1] ?? '').toContain('≈ $1.81 · 456 тыс. токенов — 1 сжатие, оценка')
+})
+
+test('Claude Code\'s compaction nobody came back to costs her nothing; once the person is back, it is booked whole', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  priced(on)
+  w.tokens = 250_000
+  await start($ as never)
+  await measure($ as never, w, clock)
+  await clock.advance(57 * MINUTE)
+  await idleCompaction($ as never)
+
+  // Nobody back yet: nothing is booked, not even its price, as it was Claude
+  // Code's to make. Her log says it waits for the first request after.
+  await $.command.run({ command: 'token-chan', args: 'saved' } as never)
+  expect(lastNote(w)?.table?.[0]?.[1] ?? '').toBe('пока ноль — сжатий ещё не было')
+  expect(w.kept.get('savedDays')).toBeUndefined()
+
+  const logged = (w.kept.get('savedLog') ?? []) as { what: string; by?: string; booked?: string; loop?: string }[]
+
+  expect(logged.some(one => one.what === 'compaction' && one.by === 'claude' && one.booked !== undefined)).toBe(true)
+  expect(logged.some(one => one.what === 'compaction seen' && one.loop === 'main')).toBe(true)
+
+  // Back two hours later: its price and what it brought, together.
+  await clock.advance(120 * MINUTE)
+  await returnAndAsk($ as never, 'claude-opus-5-5')
+  expect(lastNote(w)?.table?.[0]?.[1] ?? '').toContain('≈ $1.81 · 456 тыс. токенов — 1 сжатие, оценка')
+
+  const booked = ((w.kept.get('savedLog') ?? []) as { what: string; why?: string[] }[]).filter(one => one.what === 'booked')
+
+  expect(booked.at(-1)?.why ?? []).toContain('claude')
+})
+
+test('a compaction of another size than the conversation is not counted as Claude Code\'s while away', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  priced(on)
+  w.tokens = 250_000
+  await start($ as never)
+  await measure($ as never, w, clock)
+  await clock.advance(57 * MINUTE)
+
+  // 370k before, where the conversation holds 250k: another loop's.
+  w.reported = 370_000
+  await $.session.compact({ trigger: 'auto', messages: [SUMMARY] } as never)
+  await clock.advance(120 * MINUTE)
+  await returnAndAsk($ as never, 'claude-opus-5-5')
+
+  expect(lastNote(w)?.table?.[0]?.[1] ?? '').toBe('пока ноль — сжатий ещё не было')
+
+  const logged = (w.kept.get('savedLog') ?? []) as { what: string }[]
+
+  expect(logged.some(one => one.what.startsWith('not counted'))).toBe(true)
 })
 
 test('back after Claude Code compacted while away, she says so: the sizes, and that it is counted', async ($, on) => {
