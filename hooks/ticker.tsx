@@ -1,8 +1,11 @@
 import type { ClientModule } from 'claude-code'
 
+import { cellsOf, fitCells, windowCells } from './width'
+
 // Token-chan's message, one row high. `v` (vertical): her lines come one at a
 // time, each typed out, held, then replaced by the next. `h` (horizontal): the
-// lines run as one loop from right to left.
+// lines run as one loop from right to left. Widths are cells (width.ts): a
+// Japanese or Chinese character takes two, and none is ever cut in half.
 
 // `main` and `pale` are the skin's colours; pink when absent.
 type Props = { lines: string[]; mode: 'v' | 'h'; main?: string; pale?: string }
@@ -46,13 +49,14 @@ const Ticker: ClientModule<Props, State> = (props, surface) => {
     const loop = lines.join(GAP) + GAP
 
     // A message that fits stands still.
-    if (lines.join(GAP).length <= WIDTH) {
+    if (cellsOf(lines.join(GAP)) <= WIDTH) {
       return <Text color={PALE}>{lines.join(GAP)}</Text>
     }
 
-    const at = Math.floor(Math.max(0, tick - RUN_HOLD_TICKS) / RUN_EVERY) % loop.length
+    // It moves a cell a step, so a wide character slides in by halves.
+    const at = Math.floor(Math.max(0, tick - RUN_HOLD_TICKS) / RUN_EVERY) % cellsOf(loop)
 
-    return <Text color={PALE}>{(loop + loop + loop).slice(at, at + WIDTH)}</Text>
+    return <Text color={PALE}>{windowCells(loop + loop + loop, at, WIDTH)}</Text>
   }
 
   const turn = Math.floor(tick / LINE_TICKS)
@@ -61,12 +65,13 @@ const Ticker: ClientModule<Props, State> = (props, surface) => {
   const at = isOnly ? 0 : turn % lines.length
   const line = lines[at] ?? ''
   const within = isOnly ? tick : tick % LINE_TICKS
-  const typed = surface.isMotionReduced ? line : line.slice(0, within * TYPE_STEP)
+  // Typed by whole characters, never half of a pair of code units.
+  const typed = surface.isMotionReduced ? line : Array.from(line).slice(0, within * TYPE_STEP).join('')
   const mark = isOnly ? '' : ` ${at + 1}/${lines.length}`
 
   return (
     <Text>
-      <Text color={PALE}>{typed.slice(0, WIDTH - mark.length)}</Text>
+      <Text color={PALE}>{fitCells(typed, WIDTH - cellsOf(mark))}</Text>
       {typed.length >= line.length && (
         <Text dimColor color={PINK}>
           {mark}

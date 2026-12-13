@@ -1,5 +1,6 @@
 import type { Lang, Note, Page, Place } from '../types'
 import { DEFAULT_LANG, wordsOf } from './i18n'
+import { cellsOf } from './width'
 
 // The menu's map: drawn to the right of her band while the person walks the
 // menu, it shows every page as a branch of one tree, marks where they are with
@@ -83,9 +84,10 @@ export const mapOf = (here: Place, lang: Lang = DEFAULT_LANG): Mapped[][] =>
     return row.some(one => one.place === here) ? [...drawn, { text: ' ◀', tone: 'here' as const }] : drawn
   })
 
-// How many cells across the map's widest row takes.
+// How many cells across the map's widest row takes: a Japanese or Chinese
+// character two (width.ts).
 export const widthOf = (rows: readonly Mapped[][]): number =>
-  Math.max(0, ...rows.map(row => row.reduce((sum, one) => sum + [...one.text].length, 0)))
+  Math.max(0, ...rows.map(row => row.reduce((sum, one) => sum + cellsOf(one.text), 0)))
 
 // The words in the rule above her message: the way to where the person is, or
 // none on her message itself, which keeps its own word.

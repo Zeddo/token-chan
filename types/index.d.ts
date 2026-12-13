@@ -50,8 +50,9 @@ export type Note = {
   lang?: Lang
 }
 
-// The language she speaks: English (the default), Russian or Spanish.
-export type Lang = 'en' | 'ru' | 'es'
+// The language she speaks: English (the default), Russian, Spanish, Japanese
+// or Chinese (Simplified).
+export type Lang = 'en' | 'ru' | 'es' | 'ja' | 'zh'
 
 // What «♡ Сэкономила»'s chart is drawn from: one point a calendar day, oldest
 // first, today last, in dollars at API prices. `spent` is the journals'

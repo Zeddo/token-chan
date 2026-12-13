@@ -1,6 +1,6 @@
 # Token-chan
 
-English · [Русский](README.ru.md) · [Español](README.es.md)
+English · [Русский](README.ru.md) · [Español](README.es.md) · [日本語](README.ja.md) · [中文](README.zh.md)
 
 <p align="center">
   <img src="docs/token-chan.gif" width="560" alt="Token-chan: an animated pink neko girl drawn in terminal character cells">
@@ -13,10 +13,11 @@ cache has gone cold, compacts the conversation herself before the cache
 expires, and shows what that saved you, with a chart.
 
 She is drawn in the terminal's own character cells and animated. **She speaks
-English by default, and Russian and Spanish too.** To switch, press "⚙ Settings →", then
-"Language: EN" until it shows the language you want, or type
-`/token-chan lang ru` (or `es`, or `en` to come back). She remembers the choice
-across sessions.
+five languages: English by default, and Russian, Spanish, Japanese and
+Chinese.** To switch, press "⚙ Settings →", then "Language: EN" until it shows
+the language you want, or type `/token-chan lang ru` (or `lang es`, `lang ja`,
+`lang zh`, or `lang en` to come back). She remembers the choice across
+sessions.
 
 ## Install
 
@@ -40,6 +41,9 @@ You need:
   chart. Everything else works without it.
 - **A font with sextant characters** for her picture (WezTerm draws them
   itself). If you see boxes instead of a girl, type `/token-chan blocks`.
+- **For Japanese or Chinese, a terminal font with CJK characters.** Most
+  systems have one already; she measures those characters as two cells wide,
+  as terminals draw them.
 
 **Terminals.** She is checked in WezTerm on Windows. Other terminals are not
 checked yet: if she looks wrong in yours, please
@@ -107,7 +111,7 @@ remembers it across sessions.
 | «Ticker» | her message line by line (↓) or as one running row (→) |
 | «Nag» | from how big a session she warns: strict 100k, normal 150k, soft 250k tokens |
 | «Map» | the menu's map on the right, on or off |
-| «Language» | her language: English (`EN`), Russian (`RU`, «Язык») or Spanish (`ES`, «Idioma»), in turn |
+| «Language» | her language, in turn: English (`EN`), Russian (`RU`, «Язык»), Spanish (`ES`, «Idioma»), Japanese (`JA`, «言語») or Chinese (`ZH`, «语言») |
 
 What she has already said stays as it was; the menu switches at once, and her
 next message comes in the new language.
@@ -159,7 +163,7 @@ next message comes in the new language.
 | `/token-chan chart`, `/token-chan chart 14` | the savings chart over 30 days or the days given (2 to 365) |
 | `/token-chan nocompact`, `/token-chan autocompact` | stop or resume compacting before the cache goes cold, this session |
 | `/token-chan limit 200 100` | warn of a heavy session from 200k tokens, of a cold cache from 100k |
-| `/token-chan lang ru`, `lang es`, `lang en` | her language, remembered across sessions; `/token-chan lang` alone says which she speaks |
+| `/token-chan lang ru`, `lang es`, `lang ja`, `lang zh`, `lang en` | her language, remembered across sessions; `/token-chan lang` alone says which she speaks |
 | `/token-chan neko`, `term`, `sakura`, `cyber`, `theme` | skin |
 | `/token-chan mini`, `/token-chan full` | size |
 | `/token-chan fine`, `/token-chan blocks` | drawing style: six dots a cell, or half blocks |
@@ -189,12 +193,16 @@ claude plugin test token-chan
   «♡ Saved» on each surface.
 - `tests/navigation.test.ts` checks the digits that never move, «← Back», the
   line that shows the way and the map.
-- `tests/i18n.test.ts` checks her three languages: English by default, the
-  switch by command and by button, every word in all three, and that every
-  translation fits her band's widths.
+- `tests/i18n.test.ts` checks her five languages: English by default, the
+  switch by command and by button, every word in all five, and that every
+  translation fits her band's widths; in Japanese and Chinese it draws the
+  band at 80 and 160 columns and checks that nothing runs past the window and
+  the map shows exactly where it fits.
+- `tests/width.test.ts` checks how text is measured: a Japanese or Chinese
+  character takes two cells, and nothing is cut in half.
 
-These three older test files run her in Russian, the language they were
-written in.
+The three older test files (compact, chart, navigation) run her in Russian,
+the language they were written in.
 
 ## Credits
 

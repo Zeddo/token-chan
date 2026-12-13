@@ -1,5 +1,7 @@
 import type { ClientModule } from 'claude-code'
 
+import { cellsOf, fitCells } from './width'
+
 // What Token-chan breathes out under her picture: a kaomoji for how full she
 // is, and a short Japanese phrase in a bubble that is typed, stands, fades
 // and is gone before the next one.
@@ -8,6 +10,10 @@ type Props = { fat?: number; color?: string }
 type State = { tick: number }
 
 const FRAME_MS = 120
+// The row's width in cells; register.tsx seats the Client at this size. The
+// phrases take two cells a character (width.ts), and the bubble is cut to
+// what is left beside her face.
+const WIDTH = 26
 // Frames: a letter typed each, then it stands, fades, and the row is empty.
 const HOLD_TICKS = 22
 const FADE_TICKS = 6
@@ -52,13 +58,14 @@ const Sigh: ClientModule<Props, State> = (props, surface) => {
   const isFading = within >= longest + HOLD_TICKS
   const isGone = within >= longest + HOLD_TICKS + FADE_TICKS
   const typed = surface.isMotionReduced ? said : said.slice(0, within + 1)
+  const breath = ` ${face} `
 
   return (
     <Text>
-      <Text color={color}>{` ${face} `}</Text>
+      <Text color={color}>{breath}</Text>
       {!isGone && (
         <Text dimColor={isFading} color={color}>
-          {`ｏO ${typed}`}
+          {fitCells(`ｏO ${typed}`, WIDTH - cellsOf(breath))}
         </Text>
       )}
     </Text>

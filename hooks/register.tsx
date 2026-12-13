@@ -5,6 +5,7 @@ import type { Anim, Chart, Lang, Mood, Note, Saved, Size, Skin, Slept, Ticker } 
 import { asChart, drawChart } from './chart'
 import { DEFAULT_LANG, LANGS, isLang, isVerdict, wordsOf, type Words } from './i18n'
 import { MAP_GAP, crumbsOf, mapOf, placeOf, widthOf } from './map'
+import { cellOf, cellsOf, fitCells, padEndCells } from './width'
 
 // Token-chan: a neko girl above the prompt who says when the session is
 // wasting tokens. She looks at each prompt as it is submitted, and stays until
@@ -78,7 +79,8 @@ const SIZE_KEY = 'size'
 const mapOn = atom({ plugin: 'token-chan', key: 'mapOn' } as const, true)
 const MAP_KEY = 'map'
 // The language she speaks, kept under this key: English unless the person
-// picks Russian or Spanish (`/token-chan lang ru`, or the settings).
+// picks Russian, Spanish, Japanese or Chinese (`/token-chan lang ja`, or the
+// settings).
 const lang = atom({ plugin: 'token-chan', key: 'lang' } as const, DEFAULT_LANG)
 const LANG_KEY = 'lang'
 // Her words in the language she speaks now.
@@ -165,10 +167,11 @@ const CHART_ROWS = 8
 // pale tones do not; and grey reads as what did not happen.
 const CHART_GREY = '#8c8c8c'
 const COUNTED_SECONDS = 5
-// The call's width in cells, as shout.tsx lays it out; a greeting fits in 38
-// (37 in Spanish, whose call «¡Senpai!» is a cell longer). What she calls
-// out after «Семпай!», one at random by the kind of note, is `shouts` in
-// i18n.ts, with `fallbackShout` for a kind without any.
+// The call's width in cells, as shout.tsx lays it out: the call word, a space
+// and the greeting, counted in cells (width.ts), so a Japanese greeting has
+// half the characters of an English one. What she calls out after «Семпай!»,
+// one at random by the kind of note, is `shouts` in i18n.ts, with
+// `fallbackShout` for a kind without any.
 const SHOUT_COLUMNS = 48
 // How long a note stays, from what there is to read in it. A person reads
 // about 240 words a minute in silence; she allows half that pace, as the eye
@@ -182,8 +185,25 @@ const SHOWN_MIN_MS = 10 * K
 const SHOWN_MAX_MS = 35 * K
 const STATS_MIN_MS = 20 * K
 
+// Words to read. Japanese and Chinese put no spaces between words: there two
+// wide characters (width.ts) count as one word, about as long to read.
+const wordsIn = (text: string): number => {
+  let wide = 0
+  const spaced = Array.from(text, char => {
+    if (cellOf(char.codePointAt(0) ?? 0) !== 2) {
+      return char
+    }
+
+    wide += 1
+
+    return ' '
+  }).join('')
+
+  return spaced.split(/\s+/).filter(word => word !== '').length + wide / 2
+}
+
 const staysFor = (shown: Note): number => {
-  const words = [shown.title, ...shown.lines].join(' ').split(/\s+/).filter(word => word !== '').length
+  const words = wordsIn([shown.title, ...shown.lines].join(' '))
   const read = NOTICE_MS + words * WORD_MS
 
   if (shown.isStats === true) {
@@ -751,7 +771,7 @@ async function showSavings($: EngineInterface, span = CHART_DAYS): Promise<void>
       mood: 'daily',
       anim: 'alarm',
       title: `${w.name} ♡ ${w.savingsFailed}`,
-      lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
+      lines: [fitCells(String(error), TEXT_COLUMNS * 2)],
     })
 
     return
@@ -844,7 +864,7 @@ async function showPeriod($: EngineInterface, days: number): Promise<void> {
       mood: 'daily',
       anim: 'alarm',
       title: `${after.name} ♡ ${after.periodFailed}`,
-      lines: [after.periodNeeds, String(error).slice(0, TEXT_COLUMNS)],
+      lines: [after.periodNeeds, fitCells(String(error), TEXT_COLUMNS)],
     })
   }
 }
@@ -1180,7 +1200,7 @@ async function runQueued($: EngineInterface): Promise<void> {
       mood: 'daily',
       anim: 'alarm',
       title: `${w.name} ♡ ${w.compactFailed}`,
-      lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
+      lines: [fitCells(String(error), TEXT_COLUMNS * 2)],
     })
   }
 }
@@ -1806,7 +1826,7 @@ export const register: Register = on => {
           mood: 'daily',
           anim: 'alarm',
           title: `${now.name} ♡ ${now.statsFailed}`,
-          lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
+          lines: [fitCells(String(error), TEXT_COLUMNS * 2)],
         })
       }
     }
@@ -1942,8 +1962,9 @@ export const register: Register = on => {
           await touch($)
         },
       })
-      // Her language, in turn: English, Russian, Spanish. What she has said
-      // stays as said; the menu and whatever she says next follow at once.
+      // Her language, in turn: English, Russian, Spanish, Japanese, Chinese.
+      // What she has said stays as said; the menu and whatever she says next
+      // follow at once.
       menu.push({
         key: 'lang',
         label: w.buttons.lang,
@@ -1988,7 +2009,7 @@ export const register: Register = on => {
               mood: 'daily',
               anim: 'alarm',
               title: `${now.name} ♡ ${now.actFailed(act.face)}`,
-              lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
+              lines: [fitCells(String(error), TEXT_COLUMNS * 2)],
             })
           }
         },
@@ -2091,7 +2112,7 @@ export const register: Register = on => {
                 mood: 'daily',
                 anim: 'alarm',
                 title: `${now.name} ♡ ${now.compactFailed}`,
-                lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
+                lines: [fitCells(String(error), TEXT_COLUMNS * 2)],
               })
             }
           },
@@ -2148,9 +2169,10 @@ export const register: Register = on => {
         ))}
       </Box>
     )
+    const hinted = shown.hidesIn === undefined ? w.hint(menu.length) : w.hidesIn(shown.hidesIn)
     const hint = (
       <Text dimColor color={look.pale}>
-        {shown.hidesIn === undefined ? w.hint(menu.length) : w.hidesIn(shown.hidesIn)}
+        {hinted}
       </Text>
     )
 
@@ -2159,6 +2181,9 @@ export const register: Register = on => {
     const rows = isStats && !isSettings && !isPeriod ? (shown.table ?? []) : []
     const isOpen = rows.length > 0
     const wide = isOpen ? STATS_COLUMNS : TEXT_COLUMNS
+    // The names' column: nine cells, or as wide as this table's widest name
+    // where a language's names are longer (Japanese «キャッシュ» takes ten).
+    const nameColumns = Math.max(NAME_COLUMNS, ...rows.map(row => cellsOf(row[0] ?? '')))
     const part = () => (
       <Text dimColor color={look.main}>
         {'┄'.repeat(wide)}
@@ -2195,7 +2220,7 @@ export const register: Register = on => {
         <Box key={`row-${drawn}`} flexDirection="row">
           {mark()}
           <Text bold color={isMarked ? RED : look.main}>
-            {` ${(row[0] ?? '').padEnd(NAME_COLUMNS)}`}
+            {` ${padEndCells(row[0] ?? '', nameColumns)}`}
           </Text>
           <Text dimColor color={look.main}>
             {'│ '}
@@ -2249,8 +2274,18 @@ export const register: Register = on => {
     // The menu's map, to the right of the band, while the person walks the
     // menu (not on her message itself), in the full version only, and only
     // where the window has room for it beside everything else: never cut.
-    const menuColumns = menu.reduce((sum, one) => sum + one.face.length + 3, 0)
-    const bandColumns = 3 + ART_COLUMNS + 2 + Math.max(wide, menuColumns, SHOUT_COLUMNS, shown.title.length)
+    // The band is as wide as the widest thing in its column, counted in cells
+    // as the terminal draws them (width.ts): the message's width, the button
+    // row (a face, its two spaces and the gap after it), her call, her title,
+    // the rule above, the hint, and each row of open statistics (its mark,
+    // its name, «│ », its words).
+    const menuColumns = menu.reduce((sum, one) => sum + cellsOf(one.face) + 3, 0)
+    const rowColumns = rows.map(row => 1 + 1 + nameColumns + 2 + cellsOf(row[1] ?? ''))
+    const bandColumns =
+      3 +
+      ART_COLUMNS +
+      2 +
+      Math.max(wide, menuColumns, SHOUT_COLUMNS, cellsOf(shown.title), cellsOf(head), cellsOf(hinted), ...rowColumns)
     const mapRows = mapOf(here, speaks)
     const isMapped =
       isMapOn &&
@@ -2309,7 +2344,7 @@ export const register: Register = on => {
         <Box flexDirection="column">
           {call()}
           <Text dimColor color={look.main}>
-            {head + '─'.repeat(Math.max(0, wide - head.length))}
+            {head + '─'.repeat(Math.max(0, wide - cellsOf(head)))}
           </Text>
           <Text bold color={look.main}>
             {shown.title}

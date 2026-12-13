@@ -1,8 +1,12 @@
 import type { ClientModule } from 'claude-code'
 
+import { fitCells } from './width'
+
 // Token-chan's call, the line above what she says. It runs in from the right
 // stretched into a shout, «С-е-е-е-е-м-п-а-а-а-а-й!», stops at its place, snaps
 // back to «Семпай!», and the rest of her greeting is typed out after it.
+// Everything is measured in cells (width.ts): a Japanese or Chinese call takes
+// two a character, and nothing is drawn past the line's width.
 
 // `main` and `ink` are the skin's plate and its letters; pink when absent.
 // `call` and `stretched` are the call in her language; English when absent.
@@ -30,8 +34,10 @@ const Shout: ClientModule<Props, State> = (props, surface) => {
   const ink = props.ink ?? INK
   const call = props.call ?? CALL
   const shout = props.stretched ?? SHOUT
+  // Typed by whole characters, never half of a pair of code units.
+  const letters = Array.from(tail)
   const typedFrom = RUN_TICKS + HOLD_TICKS
-  const lastTick = typedFrom + Math.ceil(tail.length / TYPE_STEP)
+  const lastTick = typedFrom + Math.ceil(letters.length / TYPE_STEP)
 
   if (surface.state === undefined) {
     // With less motion asked for she says it at once.
@@ -60,17 +66,17 @@ const Shout: ClientModule<Props, State> = (props, surface) => {
       <Text>
         <Text>{' '.repeat(left)}</Text>
         <Text bold color={ink} backgroundColor={plate}>
-          {shout.slice(0, WIDTH - left)}
+          {fitCells(shout, WIDTH - left)}
         </Text>
       </Text>
     )
   }
 
-  const typed = tail.slice(0, (tick - typedFrom) * TYPE_STEP)
+  const typed = letters.slice(0, (tick - typedFrom) * TYPE_STEP).join('')
 
   return (
     <Text bold color={ink} backgroundColor={plate}>
-      {typed === '' ? ` ${call} ` : ` ${call} ${typed} `}
+      {fitCells(typed === '' ? ` ${call} ` : ` ${call} ${typed} `, WIDTH)}
     </Text>
   )
 }

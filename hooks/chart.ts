@@ -1,5 +1,6 @@
 import type { Chart, Lang } from '../types'
 import { DEFAULT_LANG, wordsOf } from './i18n'
+import { cellsOf, padStartCells } from './width'
 
 // The «♡ Сэкономила» chart: what would have been spent without her and what
 // was spent, as running totals by day, drawn in braille. A cell of the
@@ -228,7 +229,9 @@ export function plot(spent: readonly number[], without: readonly number[], area:
 const dayLabel = (day: string | undefined): string =>
   day === undefined || day.length < 10 ? '' : `${day.slice(8, 10)}.${day.slice(5, 7)}`
 
-const widthOf = (row: readonly Segment[]): number => row.reduce((sum, one) => sum + one.text.length, 0)
+// A row's cells: the legend's words may be Japanese or Chinese, two a
+// character (width.ts).
+const widthOf = (row: readonly Segment[]): number => row.reduce((sum, one) => sum + cellsOf(one.text), 0)
 
 // The whole chart: the plot with its top and bottom in dollars on the left,
 // the first and last dates under it, and the legend, which also says what
@@ -254,14 +257,14 @@ export function drawChart(chart: Chart, area: Area, palette: Palette, lang: Lang
   }
 
   const highest = money(peak)
-  const labelWidth = Math.max(highest.length, ZERO.length)
+  const labelWidth = Math.max(cellsOf(highest), cellsOf(ZERO))
   // The labels, a space, the axis: the plot starts after them.
   const lead = labelWidth + 2
   const room = Math.max(1, area.columns - lead)
   const plotted = plot(spent, without, { columns: room, rows: area.rows }, palette)
   const last = plotted.length - 1
   const rows: Segment[][] = plotted.map((cells, at) => [
-    { text: `${(at === 0 ? highest : at === last ? ZERO : '').padStart(labelWidth)} `, color: palette.text, dim: true },
+    { text: `${padStartCells(at === 0 ? highest : at === last ? ZERO : '', labelWidth)} `, color: palette.text, dim: true },
     { text: at === 0 || at === last ? '┤' : '│', color: palette.axis, dim: true },
     ...cells,
   ])
@@ -270,11 +273,12 @@ export function drawChart(chart: Chart, area: Area, palette: Palette, lang: Lang
   const first = dayLabel(chart.days[0])
   const end = count > 1 ? dayLabel(chart.days[count - 1]) : ''
   const counted = words.counted(count)
-  const free = room - first.length - end.length
-  const left = Math.floor((free - counted.length) / 2)
+  const countedWidth = cellsOf(counted)
+  const free = room - cellsOf(first) - cellsOf(end)
+  const left = Math.floor((free - countedWidth) / 2)
   const dates =
-    free >= counted.length + 2
-      ? first + ' '.repeat(left) + counted + ' '.repeat(free - counted.length - left) + end
+    free >= countedWidth + 2
+      ? first + ' '.repeat(left) + counted + ' '.repeat(free - countedWidth - left) + end
       : first + ' '.repeat(Math.max(1, free)) + end
 
   rows.push([{ text: ' '.repeat(lead) + dates, color: palette.text, dim: true }])

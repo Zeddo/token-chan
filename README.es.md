@@ -1,6 +1,6 @@
 # Token-chan
 
-[English](README.md) · [Русский](README.ru.md) · Español
+[English](README.md) · [Русский](README.ru.md) · Español · [日本語](README.ja.md) · [中文](README.zh.md)
 
 <p align="center">
   <img src="docs/token-chan.gif" width="560" alt="Token-chan: una chica neko rosa animada, dibujada con caracteres de la terminal">
@@ -14,11 +14,13 @@ sola antes de que la caché caduque y te muestra cuánto te ahorró eso, con un
 gráfico.
 
 Está dibujada con los propios caracteres de la terminal y animada. **Habla
-inglés por defecto, y también ruso y español.** Para que hable español, escribe
-una vez `/token-chan lang es`: recordará tu elección entre sesiones. O en el
-menú: «⚙ Settings →» y luego el botón «Language: EN», hasta que muestre
-«Idioma: ES». Para volver al inglés: `/token-chan lang en`; al ruso:
-`/token-chan lang ru`. Abajo, los botones se muestran en español.
+cinco idiomas: inglés por defecto, y también ruso, español, japonés y chino.**
+Para que hable español, escribe una vez `/token-chan lang es`: recordará tu
+elección entre sesiones. O en el menú: «⚙ Settings →» y luego el botón
+«Language: EN», hasta que muestre «Idioma: ES». Para volver al inglés:
+`/token-chan lang en`; al ruso: `/token-chan lang ru`; al japonés:
+`/token-chan lang ja`; al chino: `/token-chan lang zh`. Abajo, los botones se
+muestran en español.
 
 ## Instalación
 
@@ -44,6 +46,9 @@ Necesitas:
 - **Una fuente con caracteres sextantes** para su dibujo (WezTerm los dibuja
   por sí mismo). Si ves cuadritos en vez de una chica, escribe
   `/token-chan blocks`.
+- **Para japonés y chino, una fuente de terminal con caracteres CJK.** Casi
+  todos los sistemas ya tienen una; ella cuenta esos caracteres como dos
+  celdas de ancho, igual que los dibuja la terminal.
 
 **Terminales.** Probada en WezTerm en Windows. Las demás terminales todavía no
 se probaron: si en la tuya se ve mal,
@@ -113,7 +118,7 @@ recuerda entre sesiones.
 | «Cinta» | su mensaje línea por línea (↓) o como una sola fila corrida (→) |
 | «Aviso» | desde qué tamaño de sesión avisa: estricto 100 mil, normal 150 mil, suave 250 mil tokens |
 | «Mapa» | el mapa del menú a la derecha, sí o no |
-| «Idioma» | su idioma, por turno: inglés («Language: EN»), ruso («Язык: RU») o español («Idioma: ES») |
+| «Idioma» | su idioma, por turno: inglés («Language: EN»), ruso («Язык: RU»), español («Idioma: ES»), japonés («言語: JA») o chino («语言: ZH») |
 
 Lo que ya dijo se queda como estaba; el menú cambia al instante y su siguiente
 mensaje llega en el idioma nuevo.
@@ -169,7 +174,7 @@ mensaje llega en el idioma nuevo.
 | `/token-chan chart`, `/token-chan chart 14` | el gráfico de ahorro de 30 días o de los días indicados (de 2 a 365) |
 | `/token-chan nocompact`, `/token-chan autocompact` | dejar o volver a compactar antes de que se enfríe la caché, en esta sesión |
 | `/token-chan limit 200 100` | avisar de una sesión pesada desde 200 mil tokens y de una caché fría desde 100 mil |
-| `/token-chan lang es`, `lang ru`, `lang en` | su idioma, recordado entre sesiones; `/token-chan lang` solo dice en cuál habla |
+| `/token-chan lang es`, `lang ru`, `lang ja`, `lang zh`, `lang en` | su idioma, recordado entre sesiones; `/token-chan lang` solo dice en cuál habla |
 | `/token-chan neko`, `term`, `sakura`, `cyber`, `theme` | skin |
 | `/token-chan mini`, `/token-chan full` | tamaño |
 | `/token-chan fine`, `/token-chan blocks` | estilo del dibujo: seis puntos por celda, o medias celdas |
@@ -199,12 +204,16 @@ claude plugin test token-chan
   «♡ Ahorré» en cada superficie.
 - `tests/navigation.test.ts` comprueba los números que nunca cambian,
   «← Atrás», la línea que muestra el camino y el mapa.
-- `tests/i18n.test.ts` comprueba sus tres idiomas: inglés por defecto, el
-  cambio con el comando y con el botón, cada palabra en los tres, y que cada
-  traducción cabe en los anchos de su franja.
+- `tests/i18n.test.ts` comprueba sus cinco idiomas: inglés por defecto, el
+  cambio con el comando y con el botón, cada palabra en los cinco, y que cada
+  traducción cabe en los anchos de su franja; en japonés y en chino dibuja la
+  franja a 80 y a 160 columnas y comprueba que nada se sale de la ventana y
+  que el mapa aparece justo donde cabe.
+- `tests/width.test.ts` comprueba cómo se mide el texto: un carácter japonés o
+  chino ocupa dos celdas, y nada se corta por la mitad.
 
-Esos tres archivos de pruebas más antiguos la ejecutan en ruso, el idioma en
-que se escribieron.
+Los tres archivos de pruebas más antiguos (compact, chart, navigation) la
+ejecutan en ruso, el idioma en que se escribieron.
 
 ## Créditos
 

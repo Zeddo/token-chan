@@ -1,27 +1,37 @@
 import type { On } from 'claude-code'
-import { expect, mock, test, type Engine } from 'claude-code/testing'
+import { expect, mock, test, type Engine, type Mounted } from 'claude-code/testing'
 
 import { drawChart, type Palette, type Segment } from '../hooks/chart'
-import { LANGS, WORDS, pluralRu, pluralTwo } from '../hooks/i18n'
-import { crumbsOf, mapOf, widthOf, type Mapped } from '../hooks/map'
+import { LANGS, WORDS, pluralOne, pluralRu, pluralTwo } from '../hooks/i18n'
+import { MAP_GAP, crumbsOf, mapOf, widthOf, type Mapped } from '../hooks/map'
+import { cellsOf } from '../hooks/width'
 
-// Her three languages: English unless the person picks another, by the
+// Her five languages: English unless the person picks another, by the
 // command or the settings' button, and kept across sessions; every word in
-// all three, and every one of them within her band's widths.
+// all five, and every one of them within her band's widths, counted in cells
+// as the terminal draws them (a Japanese or Chinese character takes two).
 
 const NOW = new Date(2026, 11, 12, 15, 0).getTime()
+const MINUTE = 60_000
 const WIDE = { columns: 200, rows: 50 }
 // Her band's widths, as register.tsx lays it out.
 const TEXT_COLUMNS = 50
 const STATS_COLUMNS = 66
 const SHOUT_COLUMNS = 48
 const NAME_COLUMNS = 9
+// Japanese names may take up to this many: the names' column widens to fit.
+const NAME_MAX_COLUMNS = 12
 const MAP_COLUMNS = 40
 const PALETTE: Palette = { spent: 'S', without: 'W', gap: 'G', axis: 'A', text: 'T' }
+const LIGHT = { context: { tokens: 20_000 }, rateLimits: [], startedAt: NOW }
 
 // The engine beneath her; `described` gathers the command's line at each start,
 // `kept` is her store, held here so that a test can read what she keeps.
-function engine(on: On, entries: Record<string, unknown> = {}): { described: string[]; kept: Map<string, unknown> } {
+function engine(
+  on: On,
+  entries: Record<string, unknown> = {},
+  usage: unknown = LIGHT,
+): { described: string[]; kept: Map<string, unknown> } {
   const w = { described: [] as string[], kept: new Map(Object.entries(entries)) }
 
   mock.clock(on, { now: NOW })
@@ -43,7 +53,7 @@ function engine(on: On, entries: Record<string, unknown> = {}): { described: str
     return { value: { command: 'token-chan' } } as never
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.usage', () => ({ value: { context: { tokens: 20_000 }, rateLimits: [], startedAt: NOW } }) as never)
+  on('session.usage', () => ({ value: usage }) as never)
   on('fs.read', () => {
     throw new Error('no ledger')
   })
@@ -131,7 +141,7 @@ test('/token-chan lang es switches to Spanish and keeps it; without a language s
   await say($, '')
 
   expect(await say($, 'lang')).toBe(
-    'Token-chan: I speak English now. Choices: /token-chan lang en (English), ru (русский), es (español)',
+    'Token-chan: I speak English now. Choices: /token-chan lang en (English), ru (русский), es (español), ja (日本語), zh (中文)',
   )
   expect(await say($, 'lang de')).toContain('I speak English now')
 
@@ -179,19 +189,22 @@ test('a new session with Spanish kept in the store speaks Spanish from the start
   await ui.unmount()
 })
 
-test('the settings button cycles the language en → ru → es, kept in the store', async ($, on) => {
+test('the settings button cycles the language en → ru → es → ja → zh → en, kept in the store', async ($, on) => {
   const { kept } = engine(on)
 
   await start($)
   await say($, '')
 
   const ui = await band($)
+  const hotkeys = async () => [
+    (await ui.find({ type: 'Button', key: 'lang' }))?.props.hotkey,
+    (await ui.find({ type: 'Button', key: 'back' }))?.props.hotkey,
+  ]
 
   await ui.press({ key: 'settings' })
   expect(await faceOf(ui, 'lang')).toContain('Language: EN')
   // After the five older settings, before «← Back».
-  expect((await ui.find({ type: 'Button', key: 'lang' }))?.props.hotkey).toBe('6')
-  expect((await ui.find({ type: 'Button', key: 'back' }))?.props.hotkey).toBe('7')
+  expect(await hotkeys()).toEqual(['6', '7'])
 
   await ui.press({ key: 'lang' })
   expect(await faceOf(ui, 'lang')).toContain('Язык: RU')
@@ -205,8 +218,66 @@ test('the settings button cycles the language en → ru → es, kept in the stor
   expect(kept.get('lang')).toBe('es')
 
   await ui.press({ key: 'lang' })
+  expect(await faceOf(ui, 'lang')).toContain('言語: JA')
+  expect(await faceOf(ui, 'map')).toContain('地図: オン')
+  expect(kept.get('lang')).toBe('ja')
+  expect((await ui.find({ type: 'Text', text: /メニュー › 設定/ }))?.text).toContain('──')
+  expect(await hotkeys()).toEqual(['6', '7'])
+
+  await ui.press({ key: 'lang' })
+  expect(await faceOf(ui, 'lang')).toContain('语言: ZH')
+  expect(await faceOf(ui, 'map')).toContain('地图: 开')
+  expect(kept.get('lang')).toBe('zh')
+  expect((await ui.find({ type: 'Text', text: /菜单 › 设置/ }))?.text).toContain('──')
+  expect(await hotkeys()).toEqual(['6', '7'])
+
+  await ui.press({ key: 'lang' })
   expect(await faceOf(ui, 'lang')).toContain('Language: EN')
   expect(kept.get('lang')).toBe('en')
+  await ui.unmount()
+})
+
+test('/token-chan lang ja and lang zh switch and are kept; a new session starts in the kept one', async ($, on) => {
+  const { kept } = engine(on)
+
+  await start($)
+  await say($, '')
+
+  expect(await say($, 'lang ja')).toBe('トークンちゃん：はーい、これからは日本語で話すね ♡')
+  expect(kept.get('lang')).toBe('ja')
+
+  const ui = await band($)
+
+  expect(await faceOf(ui, 'stats')).toContain('≡ 統計 →')
+  expect(await faceOf(ui, 'hide')).toContain('✕ 隠す')
+  expect(await say($, 'lang')).toContain('今は日本語で話しています')
+
+  expect(await say($, 'lang ZH')).toBe('Token酱：好的，现在我说中文啦 ♡')
+  expect(kept.get('lang')).toBe('zh')
+  expect(await faceOf(ui, 'settings')).toContain('⚙ 设置 →')
+  await say($, 'stale')
+  expect((await ui.find({ type: 'Text', text: /Token酱 ♡ 我睡着了，缓存凉了（离开 2 小时 15 分钟）/ }))?.text).toContain('缓存')
+  expect(await faceOf(ui, 'compact')).toContain('⇣ 压缩')
+  expect(await say($, 'hide')).toBe('Token酱躲起来啦 (=^-^=)ノ')
+  await ui.unmount()
+})
+
+test('a new session with Japanese kept speaks Japanese from its command line on', async ($, on) => {
+  const w = engine(on, { lang: 'ja' })
+
+  await start($)
+  expect(w.described[0] ?? '').toContain('トークンちゃん：トークン節約のヒントを表示')
+  expect(w.described[0] ?? '').toContain('lang en, ru, es, ja, zh')
+  expect(await say($, '')).toBe('トークンちゃん、ここにいるにゃ〜 ♡')
+
+  const ui = await band($)
+
+  expect((await ui.find({ type: 'Text', text: /トークンちゃん ♡ 新しい作業は新しいセッションで/ }))?.text).toContain('セッション')
+  expect((await ui.find({ type: 'Text', text: /↑ 入力欄が空なら数字 1–4/ }))?.text).toContain('数字')
+
+  await ui.press({ key: 'stats' })
+  expect((await ui.find({ type: 'Text', text: /メニュー › 統計: 何日分？/ }))?.text).toContain('──')
+  expect(await faceOf(ui, 'days-7')).toContain('7日間')
   await ui.unmount()
 })
 
@@ -253,12 +324,35 @@ function holes(path: string, reference: unknown, other: unknown): string[] {
   return []
 }
 
-test('every entry of the dictionary is there and has words, in all three languages', () => {
+test('every entry of the dictionary is there and has words, in all five languages', () => {
+  expect([...LANGS]).toEqual(['en', 'ru', 'es', 'ja', 'zh'])
+
   for (const lang of LANGS) {
     expect(holes('', WORDS.en, WORDS[lang])).toEqual([])
     // And the other way round: none is English's alone.
     expect(holes('', WORDS[lang], WORDS.en)).toEqual([])
     expect(WORDS[lang].code).toBe(lang)
+  }
+
+  // Japanese and Chinese have one form for every count.
+  expect([0, 1, 2, 5].map(count => pluralOne(count, '回'))).toEqual(['回', '回', '回', '回'])
+  expect(WORDS.ja.savedSome('0.97', WORDS.ja.kilo(256), 1)).toBe('≈ $0.97 · 256K トークン — わたしの圧縮 1回、推定')
+  expect(WORDS.zh.savedSome('0.97', WORDS.zh.kilo(256), 2)).toBe('≈ $0.97 · 256K token — 我压缩了 2 次，估算')
+  expect([WORDS.ja.days(1), WORDS.ja.days(30), WORDS.zh.days(1), WORDS.zh.days(30)]).toEqual([
+    '1日間',
+    '30日間',
+    '1 天',
+    '30 天',
+  ])
+  expect(WORDS.ja.wastedSome('1.00', '2M', 3)).toBe('≈ $1.00 · 2M — 冷めたキャッシュを 3回起こした')
+  expect(WORDS.zh.wastedSome('1.00', '2M', 1)).toBe('≈ $1.00 · 2M — 唤醒了 1 次凉掉的缓存')
+
+  // Claude Code's own commands are never translated.
+  for (const lang of ['ja', 'zh'] as const) {
+    expect(WORDS[lang].nextStep).toContain('/clear')
+    expect(WORDS[lang].compactAdvice).toContain('/compact')
+    expect(WORDS[lang].agentPrompt).toContain('~/.claude/agents')
+    expect(WORDS[lang].description).toContain('lang en, ru, es, ja, zh')
   }
 
   // The plural helpers: Russian has three forms, English and Spanish two.
@@ -292,9 +386,11 @@ function days(count: number, spent: number, saved: number): { days: string[]; sp
   return { days: all, spent: all.map((_, at) => spent + (at % 7)), saved: all.map((_, at) => (at < count / 2 ? 0 : saved)) }
 }
 
-test('in every language the map, the way, the chart, the row names, her calls and her tips fit', () => {
+test('in every language the map, the way, the chart, the row names, her calls and her tips fit, in cells', () => {
   const places = ['home', 'stats', 'session', 'days', 'saved', 'settings'] as const
   const flat = (row: readonly Mapped[]): string => row.map(one => one.text).join('')
+  // Each failure names its language and words.
+  const fits = (lang: string, words: string, most: number) => expect([lang, words, cellsOf(words) <= most]).toEqual([lang, words, true])
 
   for (const lang of LANGS) {
     const w = WORDS[lang]
@@ -307,40 +403,268 @@ test('in every language the map, the way, the chart, the row names, her calls an
       expect(rows.filter(row => flat(row).endsWith(' ◀')).length).toBe(1)
 
       // The rule above her message: its words and the line's start.
-      const crumbs = crumbsOf(here, { period: 365 }, lang)
-
-      expect(`── ♡ ${crumbs ?? ''} `.length <= TEXT_COLUMNS).toBe(true)
+      fits(lang, `── ♡ ${crumbsOf(here, { period: 365 }, lang) ?? ''} `, TEXT_COLUMNS)
     }
 
     // The chart and its legend within the statistics' width, and its quiet lines.
     for (const chart of [days(30, 4, 1.5), days(365, 9_000, 600)]) {
       for (const line of drawChart(chart, { columns: STATS_COLUMNS, rows: 8 }, PALETTE, lang).map(text)) {
-        expect(line.length <= STATS_COLUMNS).toBe(true)
+        fits(lang, line, STATS_COLUMNS)
       }
     }
 
-    expect(w.chart.missing.length <= STATS_COLUMNS).toBe(true)
-    expect(w.chart.empty(365).length <= STATS_COLUMNS).toBe(true)
+    fits(lang, w.chart.missing, STATS_COLUMNS)
+    fits(lang, w.chart.empty(365), STATS_COLUMNS)
 
-    // The statistics' row names.
+    // The statistics' row names: nine cells, as before, for the three older
+    // languages; Japanese widens the column a little.
     for (const name of Object.values(w.rows)) {
-      expect(name.length <= NAME_COLUMNS).toBe(true)
+      fits(lang, name, ['en', 'ru', 'es'].includes(lang) ? NAME_COLUMNS : NAME_MAX_COLUMNS)
     }
 
     // Her call: the call word, then the shout, on one plate.
     for (const tail of [...Object.values(w.shouts).flat(), w.fallbackShout, w.wokeShout]) {
-      expect(` ${w.call} ${tail} `.length <= SHOUT_COLUMNS).toBe(true)
+      fits(lang, ` ${w.call} ${tail} `, SHOUT_COLUMNS)
     }
 
-    expect(w.callStretched.length <= SHOUT_COLUMNS).toBe(true)
+    fits(lang, w.callStretched, SHOUT_COLUMNS)
 
     // Her tips: the title beside her name, each line within the message.
     for (const one of w.tips) {
-      expect(`${w.name} ♡ ${one.title}`.length <= TEXT_COLUMNS).toBe(true)
+      fits(lang, `${w.name} ♡ ${one.title}`, TEXT_COLUMNS)
 
       for (const line of one.lines) {
-        expect(line.length <= TEXT_COLUMNS).toBe(true)
+        fits(lang, line, TEXT_COLUMNS)
       }
     }
   }
+
+  // The map in cells: a Japanese row is as wide as it is drawn.
+  expect(widthOf([[{ text: '♡ メニュー', tone: 'here' }]])).toBe(10)
 })
+
+// A drawn element, as `ui.drawn()` gives it.
+type Drawn = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+
+const textOf = (node: unknown): string =>
+  typeof node === 'string' || typeof node === 'number'
+    ? String(node)
+    : node !== null && typeof node === 'object'
+      ? ((node as Drawn).children ?? []).map(textOf).join('')
+      : ''
+
+// The cells across a drawn element takes, as the terminal lays it out: a Text
+// its widest line, an element with a width (a Client) that width, a row Box
+// its children side by side, a column Box its widest child.
+function across(node: unknown): number {
+  if (typeof node === 'string') {
+    return cellsOf(node)
+  }
+
+  if (node === null || typeof node !== 'object') {
+    return 0
+  }
+
+  const { type, props = {}, children = [] } = node as Drawn
+
+  if (typeof props.width === 'number') {
+    return props.width
+  }
+
+  if (type === 'Text') {
+    return Math.max(0, ...textOf(node).split('\n').map(cellsOf))
+  }
+
+  const sizes = children.map(across)
+
+  return props.flexDirection === 'column' ? Math.max(0, ...sizes) : sizes.reduce((sum, one) => sum + one, 0)
+}
+
+// Every line of text drawn.
+const linesOf = (node: unknown): string[] =>
+  node === null || typeof node !== 'object'
+    ? []
+    : (node as Drawn).type === 'Text'
+      ? textOf(node).split('\n')
+      : ((node as Drawn).children ?? []).flatMap(linesOf)
+
+// A drawing on the terminal, whose moving parts can be stepped on.
+type Drawing = Mounted<'terminal', 'AbovePrompt'>
+
+// The band as drawn: her margin, her picture, the gap and her column (`band`),
+// then the map's gap and the map (`map`); the whole; whether the map is there.
+async function layoutOf(ui: Drawing): Promise<{ band: number; map: number; whole: number; isMapped: boolean; lines: string[] }> {
+  const root = (await ui.drawn()) as Drawn
+  const parts = (root.children ?? []).filter(one => one !== null && typeof one === 'object')
+  const sum = (some: unknown[]): number => some.reduce<number>((total, one) => total + across(one), 0)
+
+  return {
+    band: sum(parts.slice(0, 4)),
+    map: sum(parts.slice(4)),
+    whole: across(root),
+    isMapped: (await ui.find({ type: 'Text', text: / ◀$/ })) !== undefined,
+    lines: linesOf(root),
+  }
+}
+
+// What each of her moving parts (her call, her message, her picture, her
+// breath) draws, over its first seconds: never wider than its region.
+async function misfits(ui: Drawing): Promise<string[]> {
+  const found: string[] = []
+
+  for (const ms of [0, 400, 1500, 6000]) {
+    await ui.advance(ms)
+
+    for (const one of await ui.findAll({ type: 'Client' })) {
+      const width = Number(one.props.width)
+
+      if (one.key !== undefined && width > 0) {
+        const drawn = across(await ui.drawn({ in: one.key }))
+
+        if (drawn > width) {
+          found.push(`${one.key} at +${ms} ms: ${drawn} cells in ${width}`)
+        }
+      }
+    }
+  }
+
+  return found
+}
+
+// Her pages, by the place the map marks on each.
+const PLACES: Record<string, 'stats' | 'saved' | 'session' | 'settings'> = {
+  period: 'stats',
+  saved: 'saved',
+  session: 'session',
+  settings: 'settings',
+}
+const NARROW_80 = { columns: 80, rows: 40 }
+const WIDE_160 = { columns: 160, rows: 50 }
+const ROOMY = { columns: 400, rows: 50 }
+// A session worth every row of the statistics: heavy, a warm cache, limits, a cost.
+const HEAVY = {
+  context: { tokens: 160_000, percent: 80 },
+  promptCache: { isWarm: true, ttl: '1h', expiresAt: NOW + 50 * MINUTE },
+  rateLimits: [
+    { kind: 'five_hour', percentUsed: 40 },
+    { kind: 'seven_day', percentUsed: 12 },
+  ],
+  cost: { usd: 3.2 },
+  startedAt: NOW - 80 * MINUTE,
+}
+
+// Six pages, each drawn five times over (roomy with its moving parts stepped,
+// 80, 160, and either side of where the map fits): more than the default five
+// seconds, so it gets twenty.
+for (const lang of ['ja', 'zh'] as const) {
+  test(`in ${lang} nothing runs past the window, the map shows exactly where it fits, digits 1–3 stay`, { timeoutMs: 20_000 }, async ($, on) => {
+    engine(on, { lang }, HEAVY)
+    await start($)
+    await say($, '')
+
+    const at = (viewport: { columns: number; rows: number }) =>
+      $.ui.mount({
+        plugin: 'token-chan',
+        component: 'AbovePrompt',
+        surface: 'terminal',
+        viewport,
+        props: { hasSurvey: false },
+      } as never) as Promise<Drawing>
+    // A press, as the person makes it; what she shows stays for the next mount.
+    const press = async (key: string) => {
+      const ui = await at(WIDE_160)
+
+      await ui.press({ key })
+      await ui.unmount()
+    }
+    const digits = async () => {
+      const ui = await at(NARROW_80)
+      const first = (await ui.findAll({ type: 'Button' })).slice(0, 3).map(one => [one.key, one.props.hotkey])
+
+      await ui.unmount()
+
+      return first
+    }
+    // One page of hers, at 80 and 160 columns and where the map just fits.
+    const check = async (page: string) => {
+      const roomy = await at(ROOMY)
+      const drawn = await layoutOf(roomy)
+
+      expect([page, await misfits(roomy)]).toEqual([page, []])
+      expect([page, drawn.isMapped]).toEqual([page, page !== 'home'])
+      await roomy.unmount()
+
+      for (const viewport of [NARROW_80, WIDE_160]) {
+        const ui = await at(viewport)
+        const seen = await layoutOf(ui)
+        const where = `${page} at ${viewport.columns}`
+
+        // The band itself is the same at any width; the map comes only where
+        // band and map fit side by side.
+        expect([where, seen.band]).toEqual([where, drawn.band])
+        expect([where, seen.isMapped]).toEqual([where, page !== 'home' && drawn.band + drawn.map <= viewport.columns])
+
+        // Drawn with the map, or at 160 columns, nothing runs past the window.
+        if (seen.isMapped || viewport === WIDE_160) {
+          expect([where, seen.whole <= viewport.columns]).toEqual([where, true])
+        }
+
+        // No single line is wider than the window.
+        for (const line of seen.lines) {
+          expect([where, line, cellsOf(line) <= viewport.columns]).toEqual([where, line, true])
+        }
+
+        await ui.unmount()
+      }
+
+      if (page !== 'home') {
+        // Where the map just fits it shows; a column less, it stays away: her
+        // sums agree with the cells drawn to the column.
+        const fit = drawn.band + drawn.map
+
+        expect(drawn.map).toBe(MAP_GAP + widthOf(mapOf(PLACES[page] ?? 'home', lang)))
+
+        for (const [columns, isMapped] of [
+          [fit, true],
+          [fit - 1, false],
+        ] as const) {
+          const ui = await at({ columns, rows: 50 })
+
+          expect([page, columns, (await layoutOf(ui)).isMapped]).toEqual([page, columns, isMapped])
+          await ui.unmount()
+        }
+      }
+    }
+
+    // Her tip: 1 statistics, 2 settings, 3 hide, whatever the language.
+    expect(await digits()).toEqual([
+      ['stats', '1'],
+      ['settings', '2'],
+      ['hide', '3'],
+    ])
+    await check('home')
+    // The statistics' choice, «♡ Saved», then the session's statistics.
+    await press('stats')
+    await check('period')
+    await press('saved')
+    await check('saved')
+    await press('back')
+    await press('session')
+    await check('session')
+    // Back home, then the settings.
+    await press('back')
+    await press('back')
+    await press('settings')
+    await check('settings')
+    await press('back')
+
+    // Her heavy-session warning: the same three first, her own after them.
+    await say($, 'big')
+    expect(await digits()).toEqual([
+      ['stats', '1'],
+      ['settings', '2'],
+      ['hide', '3'],
+    ])
+    await check('home')
+  })
+}
