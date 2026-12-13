@@ -9,7 +9,7 @@
 
 一个 Claude Code 插件：住在提示符上方的可爱猫娘，帮你少花 token。会话变重、或者提示缓存凉了，她会告诉你；缓存过期之前，她会自己压缩对话，并用图表告诉你省下了多少。
 
-她用终端自己的字符格画出来，而且会动。**她会说五种语言：默认英语，还有俄语、西班牙语、日语和中文。** 要切换到中文，输入 `/token-chan lang zh`。也可以用按钮：按“⚙ Settings →”，再按“Language: EN”，直到显示 `ZH`（输入 `/token-chan lang en` 换回英语）。她会跨会话记住你的选择。
+她用终端自己的字符格画出来，而且会动。**她会说五种语言：默认英语，还有俄语、西班牙语、日语和中文。** 要切换到中文，输入 `/token-chan lang zh`。也可以用按钮：按“☼ Settings →”，再按“Language: EN”，直到显示 `ZH`（输入 `/token-chan lang en` 换回英语）。她会跨会话记住你的选择。
 
 ## 安装
 
@@ -29,10 +29,11 @@ claude plugin install token-chan --marketplace Zeddo/token-chan
 
 - **Claude Code 2.1.275 或更高版本。**
 - **Python 3**，只用于按天的统计和图表里的花费线。其他功能都不需要它。
-- **带六分块字符（sextant）的字体**，用来画她（WezTerm 会自己画）。如果看到的是方框而不是女孩，输入 `/token-chan blocks`。
 - **使用日语或中文时，需要带 CJK 字符的终端字体。** 大多数系统已经自带；她会按终端的实际绘制，把这些字符算作两格宽。
 
-**关于终端。** 已在 Windows 上的 WezTerm 里测试过。其他终端还没有测试：如果她在你的终端里显示不对，请附上截图和终端名称[提交 issue](https://github.com/Zeddo/token-chan/issues)。需求和 bug 也请提交到那里。
+**她的画法。** 她会根据终端选择怎么画自己：在 WezTerm、Windows Terminal、Alacritty、kitty、Ghostty 和 foot 里用每格六个点（sextant 字符）；在 Windows 经典控制台、Tabby、VS Code 和她不认识的终端里用半块。如果看到的是方框而不是女孩，输入 `/token-chan blocks`；`/token-chan fine` 指定用点，`/token-chan auto` 把选择交还给她。在字符格比 WezTerm 矮的终端（Windows Terminal、Alacritty）里，她会多占一两行，保持自己的比例。
+
+**关于终端。** 已在 Windows 上的 WezTerm、Windows Terminal、Alacritty、经典控制台、Tabby 和 VS Code 里测试过。其他终端还没有测试：如果她在你的终端里显示不对，请附上截图和终端名称[提交 issue](https://github.com/Zeddo/token-chan/issues)。需求和 bug 也请提交到那里。
 
 ### 更新
 
@@ -58,13 +59,13 @@ claude plugin update token-chan@token-chan
 ├ ≡ 统计
 │ ├ 会话 · 7 · 14 · 30 天
 │ └ ♡ 节省（图表）
-├ ⚙ 设置
+├ ☼ 设置
 │ ├ 皮肤 · 尺寸 · 滚动 · 提醒 · 地图
 │ └ 语言
 └ 小贴士 · 压缩 · 代理 · 隐藏
 ```
 
-- **数字 1、2、3 永远不变**，任何语言都一样。她的每条消息上，1 是“≡ 统计 →”，2 是“⚙ 设置 →”，3 是“✕ 隐藏”。消息本身提供的按钮排在后面：“⇣ 压缩”、“♡ 代理”（创建一个代理）、“小贴士 →”（下一条小贴士）、“就要这样，嘘”（这个会话就是要长，别再提醒了）。
+- **数字 1、2、3 永远不变**，任何语言都一样。她的每条消息上，1 是“≡ 统计 →”，2 是“☼ 设置 →”，3 是“× 隐藏”。消息本身提供的按钮排在后面：“⇣ 压缩”、“♡ 代理”（创建一个代理）、“小贴士 →”（下一条小贴士）、“就要这样，嘘”（这个会话就是要长，别再提醒了）。
 - **“← 返回”总是往上一级。** 从某项统计回到统计的选择，再从那里回到她的消息。如果后面没有消息（你是用命令打开统计的），就会关掉她。
 - **她消息上方的那条线显示你在哪里**，例如 `── ♡ 菜单 › 统计 › 30 天`。
 - **浏览菜单时，右侧会打开菜单地图**：用“◀”标出你所在的位置，并点亮通往那里的路径。它需要较宽的窗口，大约 140 列（设置页大约 150 列）；窗口更窄时，只有上方那条线显示路径。关闭方法：设置 → “地图: 开”。
@@ -111,7 +112,7 @@ claude plugin update token-chan@token-chan
 | `/token-chan lang zh`、`lang ja`、`lang ru`、`lang es`、`lang en` | 她的语言，跨会话记住；只输入 `/token-chan lang` 会告诉你她现在说哪种语言 |
 | `/token-chan neko`、`term`、`sakura`、`cyber`、`theme` | 皮肤 |
 | `/token-chan mini`、`/token-chan full` | 尺寸 |
-| `/token-chan fine`、`/token-chan blocks` | 绘制方式：每格六个点，或半块 |
+| `/token-chan fine`、`/token-chan blocks`、`/token-chan auto` | 绘制方式：每格六个点、半块，或按终端自动选（默认） |
 | `/token-chan hide` | 隐藏她 |
 | `/token-chan big`、`/token-chan stale` | 两种提醒的示例 |
 | `/token-chan tour` | 用虚构的数字依次展示她的每个阶段 |
@@ -132,7 +133,8 @@ claude plugin test token-chan
 - `tests/chart.test.ts` 检查盲文图表，并在每种界面上把它画在“♡ 节省”上方。
 - `tests/navigation.test.ts` 检查不变的数字、“← 返回”、显示路径的那条线和地图。
 - `tests/i18n.test.ts` 检查她的五种语言：默认英语、用命令和按钮切换、五种语言的每个词，以及每条译文都放得下她的显示宽度；日语和中文会在 80 列和 160 列下绘制，检查没有内容超出窗口，地图恰好在放得下的宽度出现。
-- `tests/width.test.ts` 检查文字宽度的计算：日文和中文字符占两格，没有任何字符被切成两半。
+- `tests/width.test.ts` 检查文字宽度的计算：日文和中文字符占两格，没有任何字符被切成两半，她的图标（× 和 ☼）各占一格。
+- `tests/terminal.test.ts` 检查她如何从环境变量认出终端、在每种终端里选哪种画法、你自己的选择优先而 `auto` 把选择交还给她，以及在较矮的字符格里她保持比例、不超出窗口。
 
 三个较早的测试文件（compact、chart、navigation）用俄语运行，因为它们最初是用俄语写的。
 

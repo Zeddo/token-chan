@@ -69,7 +69,8 @@ export type Slept = { before: number; after?: number; at: number }
 export type Saved = { usd: number; tokens: number; count: number }
 
 // How she is drawn: six dots a cell (sextant glyphs), or two (half blocks) for
-// a terminal whose font has no sextants.
+// a terminal that draws no sextants. Picked by the terminal unless the person
+// has chosen (`/token-chan fine` or `blocks`; `auto` hands it back).
 export type Style = 'fine' | 'blocks'
 
 // How her message runs: `v` line after line, `h` as one running row.

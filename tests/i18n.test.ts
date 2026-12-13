@@ -92,8 +92,8 @@ test('by default she speaks English: a tip, its menu, the hint, the way and the 
 
   expect((await ui.find({ type: 'Text', text: /Token-chan ♡ new task — new session/ }))?.text).toContain('new session')
   expect(await faceOf(ui, 'stats')).toContain('≡ Statistics →')
-  expect(await faceOf(ui, 'settings')).toContain('⚙ Settings →')
-  expect(await faceOf(ui, 'hide')).toContain('✕ Hide')
+  expect(await faceOf(ui, 'settings')).toContain('☼ Settings →')
+  expect(await faceOf(ui, 'hide')).toContain('× Hide')
   expect(await faceOf(ui, 'tip')).toContain('Tip →')
   expect((await ui.find({ type: 'Text', text: /↑ digits 1–4 in an empty prompt/ }))?.text).toContain('digits')
   expect((await ui.find({ type: 'Text', text: /── ♡ tip of the day/ }))?.text).toContain('──')
@@ -154,7 +154,7 @@ test('/token-chan lang es switches to Spanish and keeps it; without a language s
   const ui = await band($)
 
   expect(await faceOf(ui, 'stats')).toContain('≡ Estadísticas →')
-  expect(await faceOf(ui, 'hide')).toContain('✕ Cerrar')
+  expect(await faceOf(ui, 'hide')).toContain('× Cerrar')
 
   await say($, '')
   expect((await ui.find({ type: 'Text', text: /Token-chan ♡ compacta la charla larga/ }))?.text).toContain('charla')
@@ -174,7 +174,7 @@ test('a new session with Spanish kept in the store speaks Spanish from the start
   const ui = await band($)
 
   expect((await ui.find({ type: 'Text', text: /Token-chan ♡ tarea nueva — sesión nueva/ }))?.text).toContain('sesión')
-  expect(await faceOf(ui, 'settings')).toContain('⚙ Ajustes →')
+  expect(await faceOf(ui, 'settings')).toContain('☼ Ajustes →')
   expect((await ui.find({ type: 'Text', text: /↑ números 1–4 con la entrada vacía/ }))?.text).toContain('números')
 
   await say($, 'stale')
@@ -249,12 +249,12 @@ test('/token-chan lang ja and lang zh switch and are kept; a new session starts 
   const ui = await band($)
 
   expect(await faceOf(ui, 'stats')).toContain('≡ 統計 →')
-  expect(await faceOf(ui, 'hide')).toContain('✕ 隠す')
+  expect(await faceOf(ui, 'hide')).toContain('× 隠す')
   expect(await say($, 'lang')).toContain('今は日本語で話しています')
 
   expect(await say($, 'lang ZH')).toBe('Token酱：好的，现在我说中文啦 ♡')
   expect(kept.get('lang')).toBe('zh')
-  expect(await faceOf(ui, 'settings')).toContain('⚙ 设置 →')
+  expect(await faceOf(ui, 'settings')).toContain('☼ 设置 →')
   await say($, 'stale')
   expect((await ui.find({ type: 'Text', text: /Token酱 ♡ 我睡着了，缓存凉了（离开 2 小时 15 分钟）/ }))?.text).toContain('缓存')
   expect(await faceOf(ui, 'compact')).toContain('⇣ 压缩')

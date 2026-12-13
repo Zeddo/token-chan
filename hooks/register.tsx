@@ -1,10 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionCompactResult, SessionUsage } from 'claude-code'
 
-import type { Anim, Chart, Lang, Mood, Note, Saved, Size, Skin, Slept, Ticker } from '../types'
+import type { Anim, Chart, Lang, Mood, Note, Saved, Size, Skin, Slept, Style, Ticker } from '../types'
 import { asChart, drawChart } from './chart'
 import { DEFAULT_LANG, LANGS, isLang, isVerdict, wordsOf, type Words } from './i18n'
 import { MAP_GAP, crumbsOf, mapOf, placeOf, widthOf } from './map'
+import { canvasOf, stretchOf, styleFor, terminalOf, type Terminal } from './terminal'
 import { cellOf, cellsOf, fitCells, padEndCells } from './width'
 
 // Token-chan: a neko girl above the prompt who says when the session is
@@ -144,9 +145,6 @@ const SKINS: Record<Skin, { main: string; pale: string; ink: string }> = {
 // The order the settings' digit walks the skins in.
 const SKIN_ORDER: Skin[] = ['neko', 'sakura', 'cyber', 'term', 'theme']
 const isSkin = (word: unknown): word is Skin => SKIN_ORDER.includes(word as Skin)
-// The short version's drawing in cells, as neko.tsx lays it out.
-const MINI_ART_COLUMNS = 14
-const MINI_ART_ROWS = 5
 // The message's width in cells, as ticker.tsx lays it out, and the rules'.
 const TEXT_COLUMNS = 50
 // She leaves by herself after this long, counting the last seconds aloud.
@@ -369,11 +367,46 @@ async function countDown($: EngineInterface, mine: number, left: number): Promis
   })
 }
 
-// The style outlives the session under this key of the store.
+// The style outlives the session under this key of the store, once the
+// person has chosen one; without it she draws as suits the terminal.
 const STYLE_KEY = 'style'
-// The drawing's size in cells, as neko.tsx lays it out.
-const ART_COLUMNS = 26
-const ART_ROWS = 8
+// The size of the terminal's cells in pixels, where the terminal says it.
+const CELL_PIXELS = { plugin: 'engine', key: 'cellPixels' } as const
+
+// The terminal she is drawn in, from the marks it leaves in the environment:
+// read once a load, as they do not change while she runs. A variable that
+// cannot be read counts as unset.
+let drawnIn: Terminal | undefined
+
+async function terminalHere($: EngineInterface): Promise<Terminal> {
+  if (drawnIn !== undefined) {
+    return drawnIn
+  }
+
+  const unset = (): undefined => undefined
+
+  drawnIn = terminalOf({
+    TERM_PROGRAM: await $.env.get('TERM_PROGRAM').catch(unset),
+    TERM: await $.env.get('TERM').catch(unset),
+    WT_SESSION: await $.env.get('WT_SESSION').catch(unset),
+    WEZTERM_PANE: await $.env.get('WEZTERM_PANE').catch(unset),
+    ALACRITTY_LOG: await $.env.get('ALACRITTY_LOG').catch(unset),
+    ALACRITTY_WINDOW_ID: await $.env.get('ALACRITTY_WINDOW_ID').catch(unset),
+    KITTY_WINDOW_ID: await $.env.get('KITTY_WINDOW_ID').catch(unset),
+    GHOSTTY_RESOURCES_DIR: await $.env.get('GHOSTTY_RESOURCES_DIR').catch(unset),
+  })
+
+  return drawnIn
+}
+
+// How she is drawn: as the person chose (`fine` or `blocks`, kept in the
+// store; an earlier version kept one there only on such a word, so a kept one
+// is still the person's), else as the terminal draws best.
+async function styleHere($: EngineInterface): Promise<Style> {
+  const kept = await $.store.get(STYLE_KEY)
+
+  return kept === 'fine' || kept === 'blocks' ? kept : styleFor(await terminalHere($))
+}
 
 // Her tips, one at a time and in turn, each with an animation of its own;
 // their words are `tips` in i18n.ts, in this order.
@@ -1252,9 +1285,9 @@ export const register: Register = on => {
       await update($, ticker, () => 'h' as const)
     }
 
-    if ((await $.store.get(STYLE_KEY)) === 'blocks') {
-      await update($, style, () => 'blocks' as const)
-    }
+    const drawnAs = await styleHere($)
+
+    await update($, style, () => drawnAs)
 
     const kept = await read($, note)
 
@@ -1476,6 +1509,21 @@ export const register: Register = on => {
       }
     }
 
+    // `auto`: the person's choice forgotten, she draws as suits the terminal.
+    if (arg === 'auto') {
+      await $.store.delete(STYLE_KEY)
+
+      const drawnAs = await styleHere($)
+
+      await update($, style, () => drawnAs)
+
+      if ((await read($, note)) === null) {
+        await show($, await nextTip($))
+      }
+
+      return { text: w.replyStyleAuto(drawnAs === 'fine'), isTextDisplayOnly: true }
+    }
+
     if (arg === 'photo') {
       await update($, note, () => ({
         mood: 'daily' as const,
@@ -1669,6 +1717,10 @@ export const register: Register = on => {
     const worn = await read($, skin)
     const look = SKINS[worn] ?? SKINS.neko
     const isMini = (await read($, size)) === 'mini'
+    // Her canvas in this terminal's cells: taller where its cells are shorter
+    // than the reference's, so that she keeps her proportions (terminal.ts).
+    const stretch = stretchOf((await read($, CELL_PIXELS)) ?? undefined, await terminalHere($))
+    const canvas = canvasOf(stretch, isMini ? 'mini' : 'full')
     const onPage = await read($, page)
     const isSettings = onPage === 'settings'
     const isPeriod = onPage === 'period'
@@ -1716,15 +1768,16 @@ export const register: Register = on => {
                 skin: worn,
                 size: 'full',
                 fat: shown.fat ?? 0,
+                stretch,
               }}
-              width={ART_COLUMNS}
-              height={ART_ROWS}
+              width={canvas.columns}
+              height={canvas.rows}
             />
             <Client
               key="sigh"
               module="./sigh.tsx"
               props={{ fat: shown.fat ?? 0, color: look.pale }}
-              width={ART_COLUMNS}
+              width={canvas.columns}
               height={1}
             />
           </Box>
@@ -1742,9 +1795,10 @@ export const register: Register = on => {
             skin: worn,
             size: isMini ? 'mini' : 'full',
             fat: shown.fat ?? 0,
+            stretch,
           }}
-          width={isMini ? MINI_ART_COLUMNS : ART_COLUMNS}
-          height={isMini ? MINI_ART_ROWS : ART_ROWS}
+          width={canvas.columns}
+          height={canvas.rows}
         />
       )
     }
@@ -2274,7 +2328,8 @@ export const register: Register = on => {
     // The menu's map, to the right of the band, while the person walks the
     // menu (not on her message itself), in the full version only, and only
     // where the window has room for it beside everything else: never cut.
-    // The band is as wide as the widest thing in its column, counted in cells
+    // The band is her margin, her picture as wide as it is drawn here, the gap,
+    // and as wide as the widest thing in its column, counted in cells
     // as the terminal draws them (width.ts): the message's width, the button
     // row (a face, its two spaces and the gap after it), her call, her title,
     // the rule above, the hint, and each row of open statistics (its mark,
@@ -2283,7 +2338,7 @@ export const register: Register = on => {
     const rowColumns = rows.map(row => 1 + 1 + nameColumns + 2 + cellsOf(row[1] ?? ''))
     const bandColumns =
       3 +
-      ART_COLUMNS +
+      canvas.columns +
       2 +
       Math.max(wide, menuColumns, SHOUT_COLUMNS, cellsOf(shown.title), cellsOf(head), cellsOf(hinted), ...rowColumns)
     const mapRows = mapOf(here, speaks)

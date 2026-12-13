@@ -1,5 +1,7 @@
 import type { ClientModule } from 'claude-code'
 
+import { FULL, canvasOf } from './terminal'
+
 // Token-chan herself. She is described as smooth shapes (ellipses, triangles)
 // and rasterised into terminal cells each frame, the way chafa does it: every
 // cell is cut into six dots (a sextant glyph, two across and three down), each
@@ -8,7 +10,10 @@ import type { ClientModule } from 'claude-code'
 // half block, and edges that are blended instead of stepped.
 //
 // `style: "blocks"` falls back to two dots a cell (half blocks) for a terminal
-// whose font has no sextants.
+// that draws no sextants; register.tsx picks it by the terminal unless the
+// person has chosen. `stretch` keeps her proportions in a terminal whose cells
+// are another shape than the reference's: she is laid out on more rows (or
+// fewer), the canvas sized by terminal.ts as register.tsx seats it.
 //
 // What moves is the figure: she bobs, blinks, flicks an ear, and something
 // floats up beside her. Her hair shimmers with rainbow-spinner's wave over a
@@ -35,14 +40,17 @@ type Props = {
   fat?: number
   // `mini`: she peeks over the edge, paws on the rim, in a smaller canvas.
   size?: 'full' | 'mini'
+  // How many times taller in rows she is drawn than at the reference; 1, or
+  // absent, draws her as she was made.
+  stretch?: number
 }
 type State = { tick: number }
 type RGB = readonly [number, number, number]
 
 const FRAME_MS = 100
-// The canvas in cells; register.tsx seats the Client at this size.
-const COLUMNS = 26
-const ROWS = 8
+// The canvas's rows at the reference, in cells (terminal.ts): what her
+// picture's height is counted from.
+const ROWS = FULL.rows
 // The picture's own units: a cell is two wide and, being about twice as tall
 // as it is wide, this many high.
 const CELL_WIDTH = 2
@@ -464,10 +472,8 @@ const girl = (x: number, y: number, mood: Mood, anim: Anim, tick: number): RGB |
   return null
 }
 
-// The short version's canvas in cells, and how much smaller she is drawn in
-// it; register.tsx seats the Client at this size.
-const MINI_COLUMNS = 14
-const MINI_ROWS = 5
+// How much smaller she is drawn in the short version's canvas (MINI in
+// terminal.ts, as register.tsx seats it).
 const MINI_SCALE = 0.66
 
 // The short version: her head from the ears to the chin, peeking over the
@@ -631,6 +637,9 @@ const frame = (props: Props, tick: number): Cell[][] => {
     props.style === 'blocks' ? (mask: number) => HALVES[mask] ?? ' ' : sextant
 
   const isMini = props.size === 'mini'
+  // Her canvas in this terminal's cells, and where the picture sits on it: at
+  // the reference the whole canvas, one cell for one cell.
+  const canvas = canvasOf(Number(props.stretch) || 1, isMini ? 'mini' : 'full')
   const worn = props.skin ?? 'neko'
   const tint = (color: RGB, y: number): RGB =>
     worn === 'term'
@@ -644,8 +653,8 @@ const frame = (props: Props, tick: number): Cell[][] => {
 
   fatNow = Math.max(0, Math.min(1, Number(props.fat) || 0))
 
-  return Array.from({ length: isMini ? MINI_ROWS : ROWS }, (_, cellY) =>
-    Array.from({ length: isMini ? MINI_COLUMNS : COLUMNS }, (_, cellX) => {
+  return Array.from({ length: canvas.rows }, (_, cellY) =>
+    Array.from({ length: canvas.columns }, (_, cellX) => {
       const dots: Dot[] = []
 
       for (let dotY = 0; dotY < down; dotY += 1) {
@@ -654,12 +663,16 @@ const frame = (props: Props, tick: number): Cell[][] => {
 
           for (let j = 0; j < SAMPLES; j += 1) {
             for (let i = 0; i < SAMPLES; i += 1) {
-              const x = (cellX + (dotX + (i + 0.5) / SAMPLES) / across) * CELL_WIDTH
-              const y = (cellY + (dotY + (j + 0.5) / SAMPLES) / down) * CELL_HEIGHT
+              // The sample in this canvas's cells, then in the picture's units.
+              const atX = cellX + (dotX + (i + 0.5) / SAMPLES) / across
+              const atY = cellY + (dotY + (j + 0.5) / SAMPLES) / down
+              const x = ((atX - canvas.left) / canvas.scaleX) * CELL_WIDTH
+              const y = ((atY - canvas.top) / canvas.scaleY) * CELL_HEIGHT
               const color = draw(x, y, props.mood, props.anim ?? 'hearts', tick)
 
+              // The scan lines follow the terminal's own rows of dots.
               if (color !== null) {
-                hits.push(tint(color, y))
+                hits.push(tint(color, atY * CELL_HEIGHT))
               }
             }
           }

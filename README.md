@@ -14,7 +14,7 @@ expires, and shows what that saved you, with a chart.
 
 She is drawn in the terminal's own character cells and animated. **She speaks
 five languages: English by default, and Russian, Spanish, Japanese and
-Chinese.** To switch, press "⚙ Settings →", then "Language: EN" until it shows
+Chinese.** To switch, press "☼ Settings →", then "Language: EN" until it shows
 the language you want, or type `/token-chan lang ru` (or `lang es`, `lang ja`,
 `lang zh`, or `lang en` to come back). She remembers the choice across
 sessions.
@@ -39,14 +39,22 @@ You need:
 - **Claude Code 2.1.275 or later.**
 - **Python 3**, only for the statistics over days and the spending line of the
   chart. Everything else works without it.
-- **A font with sextant characters** for her picture (WezTerm draws them
-  itself). If you see boxes instead of a girl, type `/token-chan blocks`.
 - **For Japanese or Chinese, a terminal font with CJK characters.** Most
   systems have one already; she measures those characters as two cells wide,
   as terminals draw them.
 
-**Terminals.** She is checked in WezTerm on Windows. Other terminals are not
-checked yet: if she looks wrong in yours, please
+**Her picture.** She picks how to draw herself by the terminal: six dots a
+cell (sextant characters) in WezTerm, Windows Terminal, Alacritty, kitty,
+Ghostty and foot; half blocks in the classic Windows console, Tabby, VS Code
+and any terminal she does not know. If you see boxes instead of a girl, type
+`/token-chan blocks`; `/token-chan fine` asks for the dots, and
+`/token-chan auto` lets her choose again. Where the terminal's cells are
+shorter than WezTerm's (Windows Terminal, Alacritty), she takes a row or two
+more, so she keeps her shape.
+
+**Terminals.** She is checked on Windows in WezTerm, Windows Terminal,
+Alacritty, the classic console, Tabby and VS Code. Others are not checked yet:
+if she looks wrong in yours, please
 [open an issue](https://github.com/Zeddo/token-chan/issues) with a screenshot
 and the terminal's name. Wishes and bugs go there too.
 
@@ -78,14 +86,14 @@ an empty prompt.** The hint under the buttons says which digits work right now.
 ├ ≡ Statistics
 │ ├ Session · 7 · 14 · 30 days
 │ └ ♡ Saved (the chart)
-├ ⚙ Settings
+├ ☼ Settings
 │ ├ skin · size · ticker · nag · map
 │ └ language
 └ tip · compact · agent · hide
 ```
 
 - **Digits 1, 2 and 3 never move**, in any language. On every one of her
-  messages, 1 is «≡ Statistics →», 2 is «⚙ Settings →», 3 is «✕ Hide». What
+  messages, 1 is «≡ Statistics →», 2 is «☼ Settings →», 3 is «× Hide». What
   the message itself offers comes after them: «⇣ Compact», «♡ Agent» (make an
   agent), «Tip →» (next tip), «It's needed, hush» (this session must be long,
   stop telling me).
@@ -166,7 +174,7 @@ next message comes in the new language.
 | `/token-chan lang ru`, `lang es`, `lang ja`, `lang zh`, `lang en` | her language, remembered across sessions; `/token-chan lang` alone says which she speaks |
 | `/token-chan neko`, `term`, `sakura`, `cyber`, `theme` | skin |
 | `/token-chan mini`, `/token-chan full` | size |
-| `/token-chan fine`, `/token-chan blocks` | drawing style: six dots a cell, or half blocks |
+| `/token-chan fine`, `/token-chan blocks`, `/token-chan auto` | drawing style: six dots a cell, half blocks, or picked by the terminal (the default) |
 | `/token-chan hide` | hide her |
 | `/token-chan big`, `/token-chan stale` | examples of the two warnings |
 | `/token-chan tour` | every stage of hers in turn, with made-up figures |
@@ -199,7 +207,12 @@ claude plugin test token-chan
   band at 80 and 160 columns and checks that nothing runs past the window and
   the map shows exactly where it fits.
 - `tests/width.test.ts` checks how text is measured: a Japanese or Chinese
-  character takes two cells, and nothing is cut in half.
+  character takes two cells, nothing is cut in half, and her icons (× and ☼)
+  take one cell each.
+- `tests/terminal.test.ts` checks how she knows the terminal by its
+  environment, which drawing she picks in each, that your own choice wins and
+  `auto` hands it back, and that in shorter cells she keeps her proportions
+  and never runs past the window.
 
 The three older test files (compact, chart, navigation) run her in Russian,
 the language they were written in.

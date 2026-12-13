@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { LANGS, WORDS } from '../hooks/i18n'
 import { cellOf, cellsOf, fitCells, padEndCells, padStartCells, windowCells } from '../hooks/width'
 
 // Cells, as the terminal draws them: what her band's sums count in, so that a
@@ -25,7 +26,7 @@ test('cells: ASCII and Cyrillic take one a character, Japanese and Chinese two, 
 })
 
 test('her own symbols, the box lines, the sextants and the braille stay at one cell', () => {
-  const glyphs = '♡◀›·✓✕←→⚙≡⇣↑↓≈—…─│┄├└━✦🬀🬻⠀⣿⢂'
+  const glyphs = '♡◀›·✓×←→☼≡⇣↑↓≈—…─│┄├└━✦🬀🬻⠀⣿⢂'
 
   for (const glyph of glyphs) {
     expect([glyph, cellOf(glyph.codePointAt(0) ?? 0)]).toEqual([glyph, 1])
@@ -35,6 +36,39 @@ test('her own symbols, the box lines, the sextants and the braille stay at one c
   expect(cellsOf('(=^･ω･^=)')).toBe(9)
   expect(cellsOf('ｶﾀｶﾅ')).toBe(4)
   expect(cellsOf('ｏO')).toBe(3)
+})
+
+test('her icons take one cell as the terminals draw them: × and ☼, never ✕ or ⚙', () => {
+  // ✕ and ⚙ are one cell by Unicode, yet Windows Terminal (Cascadia Mono),
+  // Alacritty and the classic console (Consolas) draw them from a wider
+  // fallback font, over the space after them: «✕Hide», «⚙Settings». × and ☼
+  // are in those fonts and stay in their cell.
+  expect(cellsOf('×')).toBe(1)
+  expect(cellsOf('☼')).toBe(1)
+
+  for (const lang of LANGS) {
+    const w = WORDS[lang]
+    const faces = [
+      ...Object.values(w.buttons).map(one => (typeof one === 'string' ? one : one.face)),
+      ...Object.values(w.map),
+      w.actFace('/compact'),
+    ]
+
+    for (const face of faces) {
+      expect([lang, face, /[✕⚙]/u.test(face)]).toEqual([lang, face, false])
+
+      // A face that starts with an icon: one cell, then the space.
+      const [icon = '', next = ''] = Array.from(face)
+
+      if (!/[\p{L}\p{N}]/u.test(icon) && next === ' ') {
+        expect([lang, face, cellsOf(icon)]).toEqual([lang, face, 1])
+      }
+    }
+  }
+
+  expect(WORDS.en.buttons.hide.face).toBe('× Hide')
+  expect(WORDS.en.buttons.settings.face).toBe('☼ Settings →')
+  expect(WORDS.ru.map.settings).toBe('☼ Настройки')
 })
 
 test('combining marks and invisible characters take no cell', () => {

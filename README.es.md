@@ -16,7 +16,7 @@ gráfico.
 Está dibujada con los propios caracteres de la terminal y animada. **Habla
 cinco idiomas: inglés por defecto, y también ruso, español, japonés y chino.**
 Para que hable español, escribe una vez `/token-chan lang es`: recordará tu
-elección entre sesiones. O en el menú: «⚙ Settings →» y luego el botón
+elección entre sesiones. O en el menú: «☼ Settings →» y luego el botón
 «Language: EN», hasta que muestre «Idioma: ES». Para volver al inglés:
 `/token-chan lang en`; al ruso: `/token-chan lang ru`; al japonés:
 `/token-chan lang ja`; al chino: `/token-chan lang zh`. Abajo, los botones se
@@ -43,15 +43,22 @@ Necesitas:
 - **Claude Code 2.1.275 o posterior.**
 - **Python 3**, solo para las estadísticas por días y la línea de gasto del
   gráfico. Todo lo demás funciona sin él.
-- **Una fuente con caracteres sextantes** para su dibujo (WezTerm los dibuja
-  por sí mismo). Si ves cuadritos en vez de una chica, escribe
-  `/token-chan blocks`.
 - **Para japonés y chino, una fuente de terminal con caracteres CJK.** Casi
   todos los sistemas ya tienen una; ella cuenta esos caracteres como dos
   celdas de ancho, igual que los dibuja la terminal.
 
-**Terminales.** Probada en WezTerm en Windows. Las demás terminales todavía no
-se probaron: si en la tuya se ve mal,
+**Su dibujo.** Ella elige cómo dibujarse según la terminal: seis puntos por
+celda (caracteres sextantes) en WezTerm, Windows Terminal, Alacritty, kitty,
+Ghostty y foot; medias celdas en la consola clásica de Windows, Tabby,
+VS Code y cualquier terminal que no conoce. Si ves cuadritos en vez de una
+chica, escribe `/token-chan blocks`; `/token-chan fine` pide los puntos, y
+`/token-chan auto` le devuelve la elección. Donde las celdas son más bajas
+que en WezTerm (Windows Terminal, Alacritty), ocupa una o dos filas más y
+conserva sus proporciones.
+
+**Terminales.** Probada en Windows en WezTerm, Windows Terminal, Alacritty, la
+consola clásica, Tabby y VS Code. Las demás todavía no se probaron: si en la
+tuya se ve mal,
 [abre un issue](https://github.com/Zeddo/token-chan/issues) con una captura y
 el nombre de la terminal. Ahí también van deseos y errores.
 
@@ -84,14 +91,14 @@ qué números funcionan en ese momento.
 ├ ≡ Estadísticas
 │ ├ Sesión · 7 · 14 · 30 días
 │ └ ♡ Ahorré (el gráfico)
-├ ⚙ Ajustes
+├ ☼ Ajustes
 │ ├ skin · vista · cinta · aviso · mapa
 │ └ idioma
 └ consejo · compactar · agente · cerrar
 ```
 
 - **Los números 1, 2 y 3 nunca cambian**, en ningún idioma. En cada uno de sus
-  mensajes, 1 es «≡ Estadísticas →», 2 es «⚙ Ajustes →», 3 es «✕ Cerrar». Lo
+  mensajes, 1 es «≡ Estadísticas →», 2 es «☼ Ajustes →», 3 es «× Cerrar». Lo
   que ofrece el mensaje viene después: «⇣ Compactar», «♡ Agente» (hacer un
   agente), «Consejo →» (siguiente consejo), «Hace falta, shh» (esta sesión
   tiene que ser larga, deja de avisarme).
@@ -177,7 +184,7 @@ mensaje llega en el idioma nuevo.
 | `/token-chan lang es`, `lang ru`, `lang ja`, `lang zh`, `lang en` | su idioma, recordado entre sesiones; `/token-chan lang` solo dice en cuál habla |
 | `/token-chan neko`, `term`, `sakura`, `cyber`, `theme` | skin |
 | `/token-chan mini`, `/token-chan full` | tamaño |
-| `/token-chan fine`, `/token-chan blocks` | estilo del dibujo: seis puntos por celda, o medias celdas |
+| `/token-chan fine`, `/token-chan blocks`, `/token-chan auto` | estilo del dibujo: seis puntos por celda, medias celdas, o según la terminal (por defecto) |
 | `/token-chan hide` | ocultarla |
 | `/token-chan big`, `/token-chan stale` | ejemplos de los dos avisos |
 | `/token-chan tour` | todas sus etapas por turno, con cifras inventadas |
@@ -210,7 +217,12 @@ claude plugin test token-chan
   franja a 80 y a 160 columnas y comprueba que nada se sale de la ventana y
   que el mapa aparece justo donde cabe.
 - `tests/width.test.ts` comprueba cómo se mide el texto: un carácter japonés o
-  chino ocupa dos celdas, y nada se corta por la mitad.
+  chino ocupa dos celdas, nada se corta por la mitad, y sus iconos (× y ☼)
+  ocupan una celda cada uno.
+- `tests/terminal.test.ts` comprueba cómo reconoce la terminal por su
+  entorno, qué dibujo elige en cada una, que tu propia elección manda y que
+  `auto` se la devuelve, y que en celdas más bajas conserva sus proporciones
+  y nunca se sale de la ventana.
 
 Los tres archivos de pruebas más antiguos (compact, chart, navigation) la
 ejecutan en ruso, el idioma en que se escribieron.

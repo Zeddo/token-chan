@@ -131,11 +131,11 @@ test('the settings turn the map off', async ($, on) => {
   const ui = await band($)
 
   await ui.press({ key: 'settings' })
-  expect((await ui.find({ type: 'Text', text: /⚙ Настройки ◀/ }))?.text).toContain('├')
+  expect((await ui.find({ type: 'Text', text: /☼ Настройки ◀/ }))?.text).toContain('├')
   expect((await ui.find({ type: 'Button', key: 'map' }))?.text).toContain('Карта: да')
 
   await ui.press({ key: 'map' })
-  expect(await ui.find({ type: 'Text', text: /⚙ Настройки ◀/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /☼ Настройки ◀/ })).toBe(undefined)
   expect((await ui.find({ type: 'Button', key: 'map' }))?.text).toContain('Карта: нет')
   await ui.unmount()
 })

@@ -1,11 +1,14 @@
 // How many terminal cells a text takes. Her band is laid out in cells, and a
 // cell is not a character: a Chinese or Japanese character, a kana and the
 // full-width marks (、。！？「」：) take two; a combining mark or a zero-width
-// one takes none; everything else takes one: Latin, Cyrillic, her ♡ ◀ › · ✓ ✕
-// ← ⚙ ≡ ⇣, the box lines, the sextants of her picture, the braille of her
-// chart. The terminal draws them so and the engine measures them so; every
-// sum of hers counts the same way, never by a string's `.length`. Nothing
-// here reaches the engine: text comes in, numbers and text go out.
+// one takes none; everything else takes one: Latin, Cyrillic, her ♡ ◀ › · ✓ ×
+// ← ☼ ≡ ⇣, the box lines, the sextants of her picture, the braille of her
+// chart. Her icons are picked so that the terminals' own fonts draw them in
+// one cell too: ✕ and ⚙ were drawn wider by Windows Terminal, Alacritty and the
+// classic console, over the space after them, so × and ☼ stand in their place.
+// The terminal draws them so and the engine measures them so; every sum of
+// hers counts the same way, never by a string's `.length`. Nothing here
+// reaches the engine: text comes in, numbers and text go out.
 
 // East Asian Wide and Fullwidth code points (UAX #11), as runs of first and
 // last, in order. The emoji drawn wide by default are among them.
