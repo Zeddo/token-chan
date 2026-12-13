@@ -15,10 +15,10 @@ chart.
 
 She is drawn in the terminal's own character cells and animated. **She speaks
 five languages: English by default, and Russian, Spanish, Japanese and
-Chinese.** To switch, press "☼ Settings →", then "Language: EN" until it shows
-the language you want, or type `/token-chan lang ru` (or `lang es`, `lang ja`,
-`lang zh`, or `lang en` to come back). She remembers the choice across
-sessions.
+Chinese.** To switch, open «≡ Menu» → «☼ Settings» and press «Language: EN»
+until it shows the language you want, or type `/token-chan lang ru` (or
+`lang es`, `lang ja`, `lang zh`, or `lang en` to come back). She remembers the
+choice across sessions.
 
 ## Install
 
@@ -89,46 +89,74 @@ with the next tip.
 Under her message is a row of buttons. **Click a button, or type its digit into
 an empty prompt.** The hint under the buttons says which digits work right now.
 
+- **1 is always «≡ Menu» and 2 is always «× Hide»**, in any language. What the
+  message itself offers comes after them: «⇣ Compact», «♡ Agent» (make an
+  agent), «Tip →» (next tip), «It's needed, hush» (this session must be long,
+  stop telling me).
+
 ### The menu
 
+«≡ Menu» opens her menu in place of her message, beside her picture:
+
 ```
-♡ menu (her message)
+── ♡ menu › settings ───────────
+  ≡ Statistics ▸
+▶ ☼ Settings ▾
+  │ Skin: neko  ◀
+  │ Size: full
+  │ Ticker: ↓
+  │ Nag: normal
+  │ Language: EN
+  │ Cache: compact
+  × Hide
+↑ ↓ choose · Enter open · Esc back
+```
+
+- **The line on top shows where you are**, for example
+  `── ♡ menu › statistics › 30 days`.
+- **«◀» marks where you are.** With the prompt empty, ↑ and ↓ move it, Enter
+  opens a branch or presses the row, and Esc or ← goes one step up: from a
+  leaf to its branch, from there back to her message. While Claude is
+  answering, Esc stays Claude Code's and stops the answer; ← still goes up.
+  You can also click into her band (or press ctrl+x tab) and walk it with the
+  same keys.
+- **Every row is a button**: click it in the terminal, the desktop app or VS
+  Code. The hint row's «↑», «↓», «Enter open» and «Esc back» are buttons too.
+  In the desktop app, VS Code and on the phone a «← Back» button stands under
+  the menu.
+- **Only the branch you are in is open**, so the menu stays about as tall as
+  her picture. A branch longer than that scrolls: «↑» or «↓» at the edge of the
+  list says there is more.
+- **A statistic** (Session, 7, 14 or 30 days, ♡ Saved) opens in place of the
+  menu with the way on top. «← Back» (digit 1), Esc or ← returns to the menu
+  where you were. If no message of hers is behind it (you opened the statistic
+  with a command), leaving the menu closes her.
+- `/token-chan menu` opens the menu at once, and `/token-chan settings` opens
+  it on the settings.
+
+```
+♡ menu
 ├ ≡ Statistics
 │ ├ Session · 7 · 14 · 30 days
 │ └ ♡ Saved (the chart)
 ├ ☼ Settings
-│ ├ skin · size · ticker · nag · map
-│ └ language · cache
-└ tip · compact · agent · hide
+│ └ skin · size · ticker · nag · language · cache
+└ × Hide
 ```
-
-- **Digits 1, 2 and 3 never move**, in any language. On every one of her
-  messages, 1 is «≡ Statistics →», 2 is «☼ Settings →», 3 is «× Hide». What
-  the message itself offers comes after them: «⇣ Compact», «♡ Agent» (make an
-  agent), «Tip →» (next tip), «It's needed, hush» (this session must be long,
-  stop telling me).
-- **«← Back» always goes one step up.** From a statistic to the choice of
-  statistics, from there back to her message. If there is no message behind
-  (you opened the statistic with a command), it closes her.
-- **The line above her message shows where you are**, for example
-  `── ♡ menu › statistics › 30 days`.
-- **A map of the menu opens on the right** while you walk the menu: it marks
-  where you are with «◀» and lights the way there. It needs a wide window,
-  about 140 columns (about 180 on the settings page); in a narrower one only
-  the line above shows the way. To turn it off: Settings → «Map: on».
 
 ### Settings
 
-Every setting is one button; each press steps to the next value, and she
-remembers it across sessions.
+Every setting is a row of «☼ Settings»; each press (Enter or a click) steps it
+to the next value right there in the menu, and she remembers it across
+sessions. With «◀» on «Nag» or «Cache», a note beside it says what the value
+means.
 
-| Button | What it changes |
+| Row | What it changes |
 | --- | --- |
 | «Skin» | colours: `neko` pink and white, `term` green phosphor, `sakura` night blue, `cyber` neon, `theme` your Claude Code theme |
 | «Size» | full picture, or `mini`: she peeks over the edge beside a few rows |
 | «Ticker» | her message line by line (↓) or as one running row (→) |
 | «Nag» | from how big a session she warns: strict 100k, normal 150k, soft 250k tokens |
-| «Map» | the menu's map on the right, on or off |
 | «Language» | her language, in turn: English (`EN`), Russian (`RU`, «Язык»), Spanish (`ES`, «Idioma»), Japanese (`JA`, «言語») or Chinese (`ZH`, «语言») |
 | «Cache» | while you are away: `compact` the conversation (the default), or keep the cache `warm` with her pings, which cost a little each |
 
@@ -187,7 +215,8 @@ next message comes in the new language.
   why, file paths, open tasks and the next step, what you asked to remember or
   avoid, exact figures and commands. Your own words after `/compact` come
   first.
-- **What compacting saved.** Statistics → «♡ Saved» (or `/token-chan saved`):
+- **What compacting saved.** «≡ Menu» → Statistics → «♡ Saved» (or
+  `/token-chan saved`):
   dollars and tokens saved by compacting before the cache went cold, hers (her
   «⇣ Compact» included) and Claude Code's while you were away, and by her
   pings, less what they cost, for the session, today, 7 and 30 days and in
@@ -205,6 +234,8 @@ next message comes in the new language.
 | Command | What it does |
 | --- | --- |
 | `/token-chan` | the next tip |
+| `/token-chan menu` | her menu, open at once |
+| `/token-chan settings` | her menu, open on the settings |
 | `/token-chan stats` | this session's statistics |
 | `/token-chan days 30` | statistics over the last days, from the session journals |
 | `/token-chan saved` | what compacting saved, hers and Claude Code's while you were away |
@@ -247,20 +278,25 @@ claude plugin test token-chan
   counted as they cost and saved.
 - `tests/chart.test.ts` checks the braille chart and draws it above
   «♡ Saved» on each surface.
-- `tests/navigation.test.ts` checks the digits that never move, «← Back», the
-  line that shows the way and the map.
+- `tests/navigation.test.ts` walks her menu: the digits of her message, the
+  menu opening where it was left, ↑ ↓ Enter and Esc (through the hint row's
+  buttons, as the test kit cannot press keys), the accordion, settings that
+  step in place, a statistic and back with the cursor kept, the window with
+  its «↑»/«↓» marks, a narrow window and the mini size, clicks on the desktop
+  and the phone, the `menu` and `settings` commands, and that an older
+  version's page, cursor and map setting are ignored.
 - `tests/i18n.test.ts` checks her five languages: English by default, the
   switch by command and by button, every word in all five, and that every
   translation fits her band's widths; in Japanese and Chinese it draws the
-  band at 80 and 160 columns and checks that nothing runs past the window and
-  the map shows exactly where it fits.
+  band at 80 and 160 columns, walks her message, menu, statistics and
+  settings, and checks that nothing runs past the window.
 - `tests/width.test.ts` checks how text is measured: a Japanese or Chinese
-  character takes two cells, nothing is cut in half, and her icons (× and ☼)
-  take one cell each.
+  character takes two cells, nothing is cut in half, and her icons (×, ☼ and
+  the menu's ▶ ▸ ▾) take one cell each.
 - `tests/terminal.test.ts` checks how she knows the terminal by its
   environment, which drawing she picks in each, that your own choice wins and
-  `auto` hands it back, and that in shorter cells she keeps her proportions
-  and never runs past the window.
+  `auto` hands it back, that in shorter cells she keeps her proportions and
+  never runs past the window, and that her menu is as tall as her picture.
 
 The three older test files (compact, chart, navigation) run her in Russian,
 the language they were written in.

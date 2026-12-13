@@ -11,7 +11,21 @@ import type {
 import type { Anim, Chart, Lang, Mood, Note, Saved, Size, Skin, Slept, Style, Ticker } from '../types'
 import { asChart, drawChart } from './chart'
 import { DEFAULT_LANG, LANGS, isLang, isVerdict, wordsOf, type Words } from './i18n'
-import { MAP_GAP, crumbsOf, mapOf, placeOf, widthOf } from './map'
+import {
+  FIRST,
+  crumbsOf,
+  isBranch,
+  isNode,
+  openOf,
+  pageOf,
+  rowsOf,
+  stepOf,
+  stepsToPage,
+  upOf,
+  wayTo,
+  type Move,
+  type Row as MapRow,
+} from './map'
 import { canvasOf, stretchOf, styleFor, terminalOf, type Terminal } from './terminal'
 import { cellOf, cellsOf, fitCells, padEndCells } from './width'
 
@@ -116,17 +130,15 @@ const bigAt = atom({ plugin: 'token-chan', key: 'bigAt' } as const, 0)
 const ticker = atom({ plugin: 'token-chan', key: 'ticker' } as const, 'v')
 const skin = atom({ plugin: 'token-chan', key: 'skin' } as const, 'neko')
 const size = atom({ plugin: 'token-chan', key: 'size' } as const, 'full')
-// Which page of the menu the digits press now.
+// Whether her band shows her menu, in place of her message; and the node of
+// the menu the cursor is on, where it opens again.
 const page = atom({ plugin: 'token-chan', key: 'page' } as const, 'main')
+const cursor = atom({ plugin: 'token-chan', key: 'cursor' } as const, '')
 // How her message runs outlives the session under this key of the store, and
 // so do her skin and her size under theirs.
 const TICKER_KEY = 'ticker'
 const SKIN_KEY = 'skin'
 const SIZE_KEY = 'size'
-// The menu's map, drawn to the right of the band while the person walks the
-// menu: on unless they turn it off in the settings, kept under this key.
-const mapOn = atom({ plugin: 'token-chan', key: 'mapOn' } as const, true)
-const MAP_KEY = 'map'
 // The language she speaks, kept under this key: English unless the person
 // picks Russian, Spanish, Japanese or Chinese (`/token-chan lang ja`, or the
 // settings).
@@ -1774,6 +1786,209 @@ async function setWarm($: EngineInterface, isOn: boolean): Promise<void> {
   }
 }
 
+// Her menu, walked. It is drawn in place of her message (map.ts holds its
+// tree): «≡ Menu», or the digit 1 in an empty prompt, opens it at the node the
+// person left it on. A click presses a node; the keys walk it. The engine hands
+// a band the keyboard only when the person clicks into it or presses ctrl+x
+// tab, so the keys are heard both there and at the prompt while it is empty
+// (`ui.key`, in `register`); the cursor is hers, marked «◀», and where the band
+// holds the keys the engine's focus ring is moved onto the same node.
+
+// The band as the terminal last drew it: whether it showed her menu, a page
+// of statistics or neither, and whether Claude was answering. The keys are
+// taken only while the menu or a page is on screen.
+let seen: { at: 'menu' | 'page' | 'none'; isWorking: boolean } = { at: 'none', isWorking: false }
+// The band's one id, which its focus ring is asked by.
+let bandId = ''
+
+// The node the cursor is on; none yet, or one an older version kept that the
+// menu no longer has, is its first node.
+async function cursorNow($: EngineInterface): Promise<string> {
+  const kept = await read($, cursor)
+
+  return isNode(kept) ? kept : FIRST
+}
+
+// The band's focus ring onto an element of hers, where the band holds the
+// keys; while the prompt holds them the engine says no, and «◀» alone marks
+// the cursor. Nothing waits on it.
+function ringTo($: EngineInterface, key: string): void {
+  if (bandId !== '') {
+    void $.ui.focus({ requestId: bandId, key }).catch(() => undefined)
+  }
+}
+
+// The cursor onto a node, and she stays her full time again from now.
+async function moveTo($: EngineInterface, id: string): Promise<void> {
+  await update($, cursor, () => id)
+  await touch($)
+  ringTo($, id)
+}
+
+// The menu opens in place of her message, where the person left it.
+async function openMenu($: EngineInterface): Promise<void> {
+  await update($, page, () => 'menu' as const)
+  await moveTo($, await cursorNow($))
+}
+
+// Out of the menu, back to her message. A statistic with no message of hers
+// behind it (a command opened it) has none to go back to: she folds away.
+async function leaveMenu($: EngineInterface): Promise<void> {
+  if ((await read($, note))?.isStats === true) {
+    await show($, null)
+
+    return
+  }
+
+  await update($, page, () => 'main' as const)
+  await touch($)
+  ringTo($, 'menu')
+}
+
+// From a page of statistics back to the menu, the cursor on that page's node
+// (a span no node has, `/token-chan days 45`, leaves it where it was), and
+// her message before the page behind the menu again.
+async function backToMenu($: EngineInterface): Promise<void> {
+  const shown = await read($, note)
+  const at = shown === null ? undefined : pageOf(shown)
+  const home = homeNote
+
+  if (home !== null) {
+    await update($, note, () => home)
+  }
+
+  await update($, page, () => 'menu' as const)
+  await moveTo($, at !== undefined && isNode(at) ? at : await cursorNow($))
+}
+
+// Her session's statistics, as «Session» shows them.
+async function showSession($: EngineInterface): Promise<void> {
+  const w = await wordsNow($)
+
+  try {
+    await show($, stats(w, await $.session.usage(), await $.clock.now(), await limitsOf($), await read($, savedSession)))
+  } catch (error) {
+    // A failure is said aloud, never swallowed: the press must show.
+    await show($, {
+      mood: 'daily',
+      anim: 'alarm',
+      title: `${w.name} ♡ ${w.statsFailed}`,
+      lines: [fitCells(String(error), TEXT_COLUMNS * 2)],
+    })
+  }
+}
+
+// A setting stepped to its next value in place, by a click or Enter on its
+// node: kept in the store, and the node shows the new value at once. False
+// for a node that is no setting.
+async function stepSetting($: EngineInterface, id: string): Promise<boolean> {
+  if (id === 'skin') {
+    const worn = await read($, skin)
+    const to: Skin = SKIN_ORDER[(SKIN_ORDER.indexOf(worn) + 1) % SKIN_ORDER.length] ?? 'neko'
+
+    await $.store.set(SKIN_KEY, to)
+    await update($, skin, () => to)
+  } else if (id === 'size') {
+    const to: Size = (await read($, size)) === 'mini' ? 'full' : 'mini'
+
+    await $.store.set(SIZE_KEY, to)
+    await update($, size, () => to)
+  } else if (id === 'ticker') {
+    const to: Ticker = (await read($, ticker)) === 'h' ? 'v' : 'h'
+
+    await $.store.set(TICKER_KEY, to)
+    await update($, ticker, () => to)
+  } else if (id === 'limit') {
+    const big = await read($, bigK)
+    // The next step up, and round to the first from the last.
+    const to = BIG_STEPS.find(step => step > big) ?? BIG_STEPS[0] ?? big
+
+    // The cold-cache trigger follows at about half.
+    await setLimits($, to, Math.round(to / 2))
+  } else if (id === 'lang') {
+    // Her language, in turn: English, Russian, Spanish, Japanese, Chinese.
+    // What she has said stays as said; the menu and whatever she says next
+    // follow at once.
+    const speaks = await read($, lang)
+    const to: Lang = LANGS[(LANGS.indexOf(speaks) + 1) % LANGS.length] ?? DEFAULT_LANG
+
+    await $.store.set(LANG_KEY, to)
+    await update($, lang, () => to)
+  } else if (id === 'warm') {
+    // While the person is away: pings that keep the cache warm, or the
+    // compaction as before.
+    await setWarm($, !(await read($, keepWarm)))
+  } else {
+    return false
+  }
+
+  return true
+}
+
+// The span of days a node of the days' statistics names (`days-7`), else 0.
+const daysIn = (id: string): number => Number(/^days-(\d+)$/.exec(id)?.[1] ?? 0)
+
+// A node pressed, by a click or by Enter: a folded branch opens onto its first
+// leaf and the open one folds; a setting steps; a page of statistics shows in
+// place of the menu; «× Hide» hides her. A new page is a node in map.ts, its
+// words in i18n.ts and its line here.
+async function pressNode($: EngineInterface, id: string): Promise<void> {
+  if (isBranch(id)) {
+    await moveTo($, wayTo(await cursorNow($)).includes(id) ? id : openOf(id))
+
+    return
+  }
+
+  if (await stepSetting($, id)) {
+    await moveTo($, id)
+
+    return
+  }
+
+  // A page or an act: the cursor stays on its node, for the way back.
+  await update($, cursor, () => id)
+
+  if (daysIn(id) > 0) {
+    await showPeriod($, daysIn(id))
+  } else if (id === 'session') {
+    await showSession($)
+  } else if (id === 'saved') {
+    await showSavings($)
+  } else if (id === 'hide') {
+    await show($, null)
+  }
+}
+
+// A key, or its part of the map's last row pressed. On the menu ↑ and ↓ walk
+// the cursor's row, Enter presses its node, Esc and ← go up a level and from
+// the top out of the menu; on a page of statistics Esc and ← go back to it.
+async function walk($: EngineInterface, move: Move): Promise<void> {
+  if ((await read($, page)) !== 'menu') {
+    if (move === 'back' && (await read($, note))?.isStats === true) {
+      await backToMenu($)
+    }
+
+    return
+  }
+
+  const at = await cursorNow($)
+
+  if (move === 'open') {
+    await pressNode($, at)
+  } else if (move === 'back') {
+    const up = upOf(at)
+
+    await (up === undefined ? leaveMenu($) : moveTo($, up))
+  } else {
+    await moveTo($, stepOf(at, move === 'up' ? -1 : 1))
+  }
+}
+
+// What each key does on the menu.
+const MOVES: Record<string, Move> = { up: 'up', down: 'down', return: 'open', left: 'back', escape: 'back' }
+// The keys walk one after another, each from where the last one left it.
+let walking: Promise<void> = Promise.resolve()
+
 export const register: Register = on => {
   let lastModelNoteAt = 0
   // A drawing that failed is not asked for again: she speaks in plain lines.
@@ -1815,10 +2030,6 @@ export const register: Register = on => {
 
     if ((await $.store.get(SIZE_KEY)) === 'mini') {
       await update($, size, () => 'mini' as const)
-    }
-
-    if ((await $.store.get(MAP_KEY)) === false) {
-      await update($, mapOn, () => false)
     }
 
     if ((await $.store.get(WARM_KEY)) === true) {
@@ -2012,6 +2223,24 @@ export const register: Register = on => {
       await show($, stats(w, await $.session.usage(), await $.clock.now(), await limitsOf($), await read($, savedSession)))
 
       return { text: w.replyStats, isTextDisplayOnly: true }
+    }
+
+    // Her menu, opened as «≡ Menu» opens it: over what she shows, or her next
+    // tip, where the person left it; `settings` opens it on the settings.
+    if (arg === 'menu' || arg === 'settings') {
+      const shown = await read($, note)
+
+      if (shown === null || shown.isPhoto === true) {
+        await show($, await nextTip($))
+      }
+
+      if (arg === 'settings') {
+        await update($, cursor, () => openOf('settings'))
+      }
+
+      await openMenu($)
+
+      return { text: w.replyMenu, isTextDisplayOnly: true }
     }
 
     if (isSkin(arg) || arg === 'mini' || arg === 'full') {
@@ -2363,10 +2592,61 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // The keys that walk her menu while it is on screen: at the prompt while it
+  // is empty, and in her band once the person has clicked into it or pressed
+  // ctrl+x tab. Each hook answers at once and the walk follows, one key after
+  // another, so that no key waits on her. Enter in the band stays the
+  // engine's: it presses the node its ring is on, which her walk keeps on the
+  // cursor's. Esc at the prompt while Claude answers stays the engine's too: it
+  // stops the answer.
+  const moveOf = (e: { key: string; ctrl?: true; shift?: true; meta?: true }): Move | undefined => {
+    const move = MOVES[e.key]
+
+    return move === undefined || e.ctrl === true || e.shift === true || e.meta === true
+      ? undefined
+      : seen.at === 'menu' || (seen.at === 'page' && move === 'back')
+        ? move
+        : undefined
+  }
+
+  on('ui.key', { component: 'Prompt', key: ['up', 'down', 'return', 'left', 'escape'] }, async ($, e, next) => {
+    const move = moveOf(e)
+
+    if (
+      move === undefined ||
+      (e.key === 'escape' && (isTurnOn || seen.isWorking)) ||
+      (await $.prompt.read()).text !== ''
+    ) {
+      return next(e)
+    }
+
+    walking = walking.then(() => walk($, move)).catch(() => undefined)
+
+    return {}
+  })
+
+  on('ui.key', { component: 'AbovePrompt', key: ['up', 'down', 'left', 'escape'] }, async ($, e, next) => {
+    const move = moveOf(e)
+
+    if (move === undefined) {
+      return next(e)
+    }
+
+    walking = walking.then(() => walk($, move)).catch(() => undefined)
+
+    return {}
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const shown = await read($, note)
 
+    bandId = e.requestId
+
     if (shown === null || e.props.hasSurvey) {
+      if (e.surface === 'terminal') {
+        seen = { at: 'none', isWorking: false }
+      }
+
       return next(e)
     }
 
@@ -2378,20 +2658,26 @@ export const register: Register = on => {
     // than the reference's, so that she keeps her proportions (terminal.ts).
     const stretch = stretchOf((await read($, CELL_PIXELS)) ?? undefined, await terminalHere($))
     const canvas = canvasOf(stretch, isMini ? 'mini' : 'full')
-    const onPage = await read($, page)
-    const isSettings = onPage === 'settings'
-    const isPeriod = onPage === 'period'
-    const isMapOn = await read($, mapOn)
+    // Her menu, drawn in place of her message; an older version's `settings`
+    // or `period` is her message.
+    const isMenu = (await read($, page)) === 'menu'
+    const isStats = shown.isStats === true
     const isWarmOn = await read($, keepWarm)
-    // Where the person is in the menu: the rule above says the way there, and
-    // the map beside the band marks it.
-    const here = placeOf(onPage, shown)
     // The menu speaks the language set now (`w`); her message keeps the one it
     // was said in (`her`): its call, its rule's word, its offer, its chart.
     const speaks = await read($, lang)
     const w = wordsOf(speaks)
     const her = wordsOf(shown.lang ?? speaks)
     const { Box, Button, Image, Text } = $.ui.resolve(e)
+
+    // What the keys may walk now, where the terminal shows the band.
+    if (e.surface === 'terminal') {
+      seen = {
+        at: e.props.isCollapsed === true ? 'none' : isMenu ? 'menu' : isStats ? 'page' : 'none',
+        isWorking: e.props.isWorking === true,
+      }
+    }
+
     // Her drawing is the terminal's; elsewhere, and after a fault, words alone.
     const draw = () => {
       if (shown.isPhoto === true) {
@@ -2484,20 +2770,150 @@ export const register: Register = on => {
         />
       )
     }
-    // A heavy session is when an agent for the routine is worth offering.
-    const isOffer = shown.mood !== 'daily' || shown.anim === 'kittens'
-    // A digit typed into an empty prompt presses the button it names.
-    const isStats = shown.isStats === true
     const runs = await read($, ticker)
     const bigNow = await read($, bigK)
-    const staleNow = await read($, staleK)
-    const said = isPeriod
-      ? w.periodPage
-      : isSettings
-      ? w.settingsPage(strictness(w, bigNow), bigNow, staleNow)
-      : isOffer
-        ? [...shown.lines, her.offer]
-        : shown.lines
+
+    // Her menu, in place of her message: the way to the cursor's branch, the
+    // tree with that branch open, and what the keys do. No taller than her
+    // picture is drawn here: a branch longer than that scrolls in a window.
+    if (isMenu) {
+      const here = await cursorNow($)
+      const tree = rowsOf(here, canvasOf(stretch, 'full').rows)
+      // Each node's face in the menu's language: a branch with its fold, a
+      // setting with its value.
+      const faces: Record<string, string> = {
+        stats: w.map.stats,
+        settings: w.map.settings,
+        session: w.buttons.session.face,
+        saved: w.buttons.saved.face,
+        hide: w.buttons.hide.face,
+        skin: w.skinFace(w.skins[worn] ?? w.skins.neko),
+        size: w.sizeFace(isMini),
+        ticker: w.tickerFace(runs === 'h' ? '→' : '↓'),
+        limit: w.limitFace(strictness(w, bigNow)),
+        lang: w.langFace(speaks.toUpperCase()),
+        warm: w.warmFace(isWarmOn),
+      }
+      // Beside the cursor, where a value says too little alone.
+      const glosses: Record<string, string> = { limit: w.gloss.limit(bigNow), warm: w.gloss.warm }
+      const faceOf = (row: MapRow): string =>
+        row.isBranch
+          ? `${faces[row.id] ?? row.id} ${row.isOpen ? '▾' : '▸'}`
+          : daysIn(row.id) > 0
+            ? w.daysFace(daysIn(row.id))
+            : (faces[row.id] ?? row.id)
+      // How a row starts: «▶» before the open branch; before a leaf, the
+      // tree's line, or «↑» and «↓» where its window hides more beyond it.
+      const leadOf = (row: MapRow): string =>
+        row.depth === 0
+          ? row.isOpen
+            ? '▶ '
+            : '  '
+          : `${'  '.repeat(row.depth)}${row.more === 'above' ? '↑' : row.more === 'below' ? '↓' : '│'} `
+      // «◀» after the cursor's node, in one column for the whole map.
+      const reach = Math.max(0, ...tree.map(row => cellsOf(leadOf(row) + faceOf(row))))
+      // The cells her column has beside her margin, her picture and the gap,
+      // where the band says how wide it is: the way's rule fills them up to a
+      // message's width, and a gloss shows only where it fits whole.
+      const across = e.props.bodyColumns > 0 ? e.props.bodyColumns : (e.viewport?.columns ?? 0)
+      const seat = shown.isPhoto === true ? 24 : e.surface === 'terminal' && !isFaulted ? canvas.columns : 0
+      const room = across > 0 ? Math.min(TEXT_COLUMNS, across - 5 - seat) : TEXT_COLUMNS
+      const nodes = tree.map(row => {
+        const face = faceOf(row)
+        const isLit = row.isHere || row.isOpen
+        const glossed = glosses[row.id]
+        const gloss = glossed !== undefined && reach + 3 + cellsOf(glossed) <= room ? glossed : undefined
+
+        return (
+          <Box key={`row-${row.id}`} flexDirection="row">
+            <Text bold={row.isOpen} dimColor={row.depth > 0} color={look.main}>
+              {leadOf(row)}
+            </Text>
+            <Button
+              key={row.id}
+              label={face}
+              plain
+              {...(row.isHere ? { autoFocus: true as const } : {})}
+              onPress={() => pressNode($, row.id)}
+            >
+              <Text bold={isLit} color={isLit ? look.main : look.pale}>
+                {face}
+              </Text>
+            </Button>
+            {row.isHere && (
+              <Text bold color={look.main}>
+                {`${' '.repeat(reach - cellsOf(leadOf(row) + face) + 2)}◀`}
+              </Text>
+            )}
+            {row.isHere && gloss !== undefined && (
+              <Text dimColor color={look.pale}>
+                {` ${gloss}`}
+              </Text>
+            )}
+          </Box>
+        )
+      })
+      const quiet = (text: string) => (
+        <Text dimColor color={look.pale}>
+          {text}
+        </Text>
+      )
+      // A part of the last row, pressed as its key is.
+      const keyPart = (key: string, move: Move, label: string, face: string) => (
+        <Button key={key} label={label} plain onPress={() => walk($, move)}>
+          <Text dimColor color={look.pale}>
+            {face}
+          </Text>
+        </Button>
+      )
+      // The last row says what the keys do, and a click on a part of it does
+      // the same: «Esc back» goes back. Off the terminal there are no such
+      // keys, and «← Back» stands alone. Her last seconds, counted aloud, take
+      // the terminal's row; a step on the menu brings it back.
+      const last =
+        e.surface !== 'terminal' ? (
+          <Box flexDirection="row">
+            <Button key="key-back" label={w.buttons.back.label} plain onPress={() => walk($, 'back')}>
+              <Text bold color={look.ink} backgroundColor={look.pale}>
+                {` ${w.buttons.back.face} `}
+              </Text>
+            </Button>
+            {shown.hidesIn !== undefined && quiet(`  ${w.hidesIn(shown.hidesIn)}`)}
+          </Box>
+        ) : shown.hidesIn !== undefined ? (
+          quiet(w.hidesIn(shown.hidesIn))
+        ) : (
+          <Box flexDirection="row">
+            {keyPart('key-up', 'up', w.keys.up, '↑')}
+            {quiet(' ')}
+            {keyPart('key-down', 'down', w.keys.down, '↓')}
+            {quiet(` ${w.keys.choose} · `)}
+            {keyPart('key-open', 'open', `Enter ${w.keys.open}`, `Enter ${w.keys.open}`)}
+            {quiet(' · ')}
+            {keyPart('key-back', 'back', `Esc ${w.keys.back}`, `Esc ${w.keys.back}`)}
+          </Box>
+        )
+      const way = `── ♡ ${crumbsOf(wayTo(here), speaks)} `
+
+      return (
+        <Box flexDirection="row">
+          <Text>{'   '}</Text>
+          {draw()}
+          <Text>{'  '}</Text>
+          <Box flexDirection="column">
+            <Text dimColor color={look.main}>
+              {way + '─'.repeat(Math.max(0, room - cellsOf(way)))}
+            </Text>
+            {nodes}
+            {last}
+          </Box>
+        </Box>
+      )
+    }
+
+    // A heavy session is when an agent for the routine is worth offering.
+    const isOffer = shown.mood !== 'daily' || shown.anim === 'kittens'
+    const said = isOffer ? [...shown.lines, her.offer] : shown.lines
     // Her message: a ticker on the terminal, the most important line first;
     // off the terminal or after a fault the lines stand still.
     const say = () => {
@@ -2509,7 +2925,7 @@ export const register: Register = on => {
 
       return (
         <Client
-          key={`ticker-${shown.shoutId ?? 0}-${runs}-${isSettings ? `set-${bigNow}` : onPage}-${speaks}`}
+          key={`ticker-${shown.shoutId ?? 0}-${runs}-${speaks}`}
           module="./ticker.tsx"
           props={{ lines: said, mode: runs, main: look.main, pale: look.pale }}
           width={TEXT_COLUMNS}
@@ -2517,31 +2933,9 @@ export const register: Register = on => {
         />
       )
     }
-    // The menu, in the order of its digits: a digit typed into an empty prompt
-    // presses the button it names.
+    // Her buttons, in the order of their digits: a digit typed into an empty
+    // prompt presses the button it names.
     const menu: { key: string; label: string; face: string; ground: string; press: () => Promise<void> }[] = []
-
-    // A setting pressed: kept in the store, and she stays to show it.
-    const turn = (onto: 'main' | 'settings' | 'period') => async () => {
-      await update($, page, () => onto)
-      await touch($)
-    }
-
-    const session = async () => {
-      const now = await wordsNow($)
-
-      try {
-        await show($, stats(now, await $.session.usage(), await $.clock.now(), await limitsOf($), await read($, savedSession)))
-      } catch (error) {
-        // A failure is said aloud, never swallowed: the press must show.
-        await show($, {
-          mood: 'daily',
-          anim: 'alarm',
-          title: `${now.name} ♡ ${now.statsFailed}`,
-          lines: [fitCells(String(error), TEXT_COLUMNS * 2)],
-        })
-      }
-    }
     const agent = {
       key: 'agent',
       label: w.buttons.agent.label,
@@ -2555,161 +2949,35 @@ export const register: Register = on => {
       },
     }
 
-    if (isPeriod) {
-      // The statistics' span: this session, or days counted from the journals.
-      menu.push({
-        key: 'session',
-        label: w.buttons.session.label,
-        face: w.buttons.session.face,
-        ground: look.main,
-        press: session,
-      })
-
-      for (const days of [7, 14, 30]) {
-        menu.push({
-          key: `days-${days}`,
-          label: w.daysLabel(days),
-          face: w.daysFace(days),
-          ground: look.pale,
-          press: () => showPeriod($, days),
-        })
-      }
-
-      menu.push({
-        key: 'saved',
-        label: w.buttons.saved.label,
-        face: w.buttons.saved.face,
-        ground: look.main,
-        press: () => showSavings($),
-      })
-      // Up to her message the person came from. Under a statistic that is
-      // the message before it; with none (the statistic came from a command,
-      // or she folded away since), «Назад» closes her.
-      menu.push({
-        key: 'back',
-        label: w.buttons.back.label,
-        face: w.buttons.back.face,
-        ground: look.pale,
-        press: async () => {
-          if (shown.isStats !== true) {
-            return turn('main')()
+    // The first two never move, so neither do their digits: 1 «≡ Menu» (on a
+    // page of statistics «← Back», up to the menu, the cursor where it was)
+    // and 2 «× Hide». What the message or the page offers follows them.
+    menu.push(
+      isStats
+        ? {
+            key: 'back',
+            label: w.buttons.back.label,
+            face: w.buttons.back.face,
+            ground: look.pale,
+            press: () => backToMenu($),
           }
+        : {
+            key: 'menu',
+            label: w.buttons.menu.label,
+            face: w.buttons.menu.face,
+            ground: look.pale,
+            press: () => openMenu($),
+          },
+    )
+    menu.push({
+      key: 'hide',
+      label: w.buttons.hide.label,
+      face: w.buttons.hide.face,
+      ground: look.pale,
+      press: () => show($, null),
+    })
 
-          const home = homeNote
-
-          if (home === null) {
-            return show($, null)
-          }
-
-          await update($, note, () => home)
-          await update($, page, () => 'main' as const)
-          await touch($)
-        },
-      })
-    } else if (isSettings) {
-      menu.push({
-        key: 'skin',
-        label: w.buttons.skin,
-        face: w.skinFace(w.skins[worn] ?? w.skins.neko),
-        ground: look.pale,
-        press: async () => {
-          const to: Skin =
-            SKIN_ORDER[(SKIN_ORDER.indexOf(worn) + 1) % SKIN_ORDER.length] ?? 'neko'
-
-          await $.store.set(SKIN_KEY, to)
-          await update($, skin, () => to)
-          await touch($)
-        },
-      })
-      menu.push({
-        key: 'size',
-        label: w.buttons.size,
-        face: w.sizeFace(isMini),
-        ground: look.pale,
-        press: async () => {
-          const to: Size = isMini ? 'full' : 'mini'
-
-          await $.store.set(SIZE_KEY, to)
-          await update($, size, () => to)
-          await touch($)
-        },
-      })
-      menu.push({
-        key: 'ticker',
-        label: w.buttons.ticker,
-        face: w.tickerFace(runs === 'h' ? '→' : '↓'),
-        ground: look.pale,
-        press: async () => {
-          const to: Ticker = runs === 'h' ? 'v' : 'h'
-
-          await $.store.set(TICKER_KEY, to)
-          await update($, ticker, () => to)
-          await touch($)
-        },
-      })
-      menu.push({
-        key: 'limit',
-        label: w.buttons.limit,
-        face: w.limitFace(strictness(w, bigNow)),
-        ground: look.pale,
-        press: async () => {
-          // The next step up, and round to the first from the last.
-          const to = BIG_STEPS.find(step => step > bigNow) ?? BIG_STEPS[0] ?? bigNow
-
-          // The cold-cache trigger follows at about half.
-          await setLimits($, to, Math.round(to / 2))
-          await touch($)
-        },
-      })
-      menu.push({
-        key: 'map',
-        label: w.buttons.map,
-        face: w.mapFace(isMapOn),
-        ground: look.pale,
-        press: async () => {
-          const to = !isMapOn
-
-          await $.store.set(MAP_KEY, to)
-          await update($, mapOn, () => to)
-          await touch($)
-        },
-      })
-      // Her language, in turn: English, Russian, Spanish, Japanese, Chinese.
-      // What she has said stays as said; the menu and whatever she says next
-      // follow at once.
-      menu.push({
-        key: 'lang',
-        label: w.buttons.lang,
-        face: w.langFace(speaks.toUpperCase()),
-        ground: look.pale,
-        press: async () => {
-          const to: Lang = LANGS[(LANGS.indexOf(speaks) + 1) % LANGS.length] ?? DEFAULT_LANG
-
-          await $.store.set(LANG_KEY, to)
-          await update($, lang, () => to)
-          await touch($)
-        },
-      })
-      // While the person is away: pings that keep the cache warm, or the
-      // compaction as before.
-      menu.push({
-        key: 'warm',
-        label: w.buttons.warm,
-        face: w.warmFace(isWarmOn),
-        ground: look.pale,
-        press: async () => {
-          await setWarm($, !isWarmOn)
-          await touch($)
-        },
-      })
-      menu.push({
-        key: 'back',
-        label: w.buttons.back.label,
-        face: w.buttons.back.face,
-        ground: look.main,
-        press: turn('main'),
-      })
-    } else if (isStats && shown.act !== undefined) {
+    if (isStats && shown.act !== undefined) {
       // Her conclusion advises something: the menu is «now» or «not now».
       const act = shown.act
 
@@ -2752,56 +3020,7 @@ export const register: Register = on => {
         },
       })
       menu.push(agent)
-      // Up one step, to the choice of the statistics, as on every page below.
-      menu.push({
-        key: 'back',
-        label: w.buttons.back.label,
-        face: w.buttons.back.face,
-        ground: look.pale,
-        press: turn('period'),
-      })
-    } else if (isStats) {
-      // A statistic with nothing to advise: back up, or away.
-      menu.push({
-        key: 'back',
-        label: w.buttons.back.label,
-        face: w.buttons.back.face,
-        ground: look.pale,
-        press: turn('period'),
-      })
-      menu.push({
-        key: 'hide',
-        label: w.buttons.hide.label,
-        face: w.buttons.hide.face,
-        ground: look.pale,
-        press: () => show($, null),
-      })
-    } else {
-      // On every message of hers the same three come first, so their digits
-      // never move: 1 statistics, 2 settings, 3 hide. What the message itself
-      // offers follows them.
-      menu.push({
-        key: 'stats',
-        label: w.buttons.stats.label,
-        face: w.buttons.stats.face,
-        ground: look.pale,
-        press: turn('period'),
-      })
-      menu.push({
-        key: 'settings',
-        label: w.buttons.settings.label,
-        face: w.buttons.settings.face,
-        ground: look.pale,
-        press: turn('settings'),
-      })
-      menu.push({
-        key: 'hide',
-        label: w.buttons.hide.label,
-        face: w.buttons.hide.face,
-        ground: look.pale,
-        press: () => show($, null),
-      })
-
+    } else if (!isStats) {
       // Her warnings end in the act itself: one press compacts, now between
       // turns or as soon as Claude has answered.
       if (shown.mood === 'big' || shown.mood === 'stale') {
@@ -2878,7 +3097,8 @@ export const register: Register = on => {
     }
 
     // The way there in the menu's language; on her message, its own word.
-    const head = `── ♡ ${crumbsOf(here, shown, speaks) ?? label(her, shown)} `
+    const shownPage = pageOf(shown)
+    const head = `── ♡ ${shownPage === undefined ? label(her, shown) : crumbsOf(stepsToPage(shownPage), speaks)} `
     const keys = (
       <Box flexDirection="row">
         {menu.map((one, at) => (
@@ -2902,7 +3122,7 @@ export const register: Register = on => {
 
     // Asked for, the statistics open whole, whatever her size: every figure
     // on a row of its own, the advice parted from the rest.
-    const rows = isStats && !isSettings && !isPeriod ? (shown.table ?? []) : []
+    const rows = isStats ? (shown.table ?? []) : []
     const isOpen = rows.length > 0
     const wide = isOpen ? STATS_COLUMNS : TEXT_COLUMNS
     // The names' column: nine cells, or as wide as this table's widest name
@@ -2995,51 +3215,6 @@ export const register: Register = on => {
       </Text>
     ))
 
-    // The menu's map, to the right of the band, while the person walks the
-    // menu (not on her message itself), in the full version only, and only
-    // where the window has room for it beside everything else: never cut.
-    // The band is her margin, her picture as wide as it is drawn here, the gap,
-    // and as wide as the widest thing in its column, counted in cells
-    // as the terminal draws them (width.ts): the message's width, the button
-    // row (a face, its two spaces and the gap after it), her call, her title,
-    // the rule above, the hint, and each row of open statistics (its mark,
-    // its name, «│ », its words).
-    const menuColumns = menu.reduce((sum, one) => sum + cellsOf(one.face) + 3, 0)
-    const rowColumns = rows.map(row => 1 + 1 + nameColumns + 2 + cellsOf(row[1] ?? ''))
-    const bandColumns =
-      3 +
-      canvas.columns +
-      2 +
-      Math.max(wide, menuColumns, SHOUT_COLUMNS, cellsOf(shown.title), cellsOf(head), cellsOf(hinted), ...rowColumns)
-    const mapRows = mapOf(here, speaks)
-    const isMapped =
-      isMapOn &&
-      here !== 'home' &&
-      !(isMini && !isOpen) &&
-      e.surface !== 'mobile' &&
-      (e.viewport?.columns ?? 0) >= bandColumns + MAP_GAP + widthOf(mapRows)
-    const mapped = isMapped
-      ? (
-          <Box key="map" flexDirection="column">
-            <Text> </Text>
-            {mapRows.map((row, at) => (
-              <Text key={`map-${at}`} mono wrap="truncate-end">
-                {row.map((one, index) => (
-                  <Text
-                    key={`map-${at}-${index}`}
-                    bold={one.tone === 'here'}
-                    dimColor={one.tone === 'line' || one.tone === 'rest'}
-                    color={one.tone === 'rest' ? look.pale : look.main}
-                  >
-                    {one.text}
-                  </Text>
-                ))}
-              </Text>
-            ))}
-          </Box>
-        )
-      : null
-
     // The short version: she peeks over the edge beside five rows.
     if (isMini && !isOpen) {
       return (
@@ -3087,8 +3262,6 @@ export const register: Register = on => {
           {keys}
           {hint}
         </Box>
-        {mapped !== null && <Text>{' '.repeat(MAP_GAP)}</Text>}
-        {mapped}
       </Box>
     )
   })

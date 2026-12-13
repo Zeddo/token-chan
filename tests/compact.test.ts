@@ -548,21 +548,24 @@ test('her heavy-session warning carries the «⇣ Сжать» button, on both s
   }
 })
 
-test('the statistics page carries «♡ Экономия», on both surfaces', async ($, on) => {
+test('the menu carries «♡ Экономия», on both surfaces', async ($, on) => {
   const clock = mock.clock(on, { now: START })
 
   engine(on, clock)
+  // The menu she stored open on the statistics, as an earlier press left it.
   on('state.get', (_, e, next) =>
     e.key === 'page'
-      ? ({ value: { value: 'period', version: 1 } } as never)
-      : e.key === 'note'
-        ? ({
-            value: {
-              value: { mood: 'daily', anim: 'hearts', title: 'Токен-тян ♡ совет', lines: ['…'], shoutId: 1 },
-              version: 1,
-            },
-          } as never)
-        : next(e),
+      ? ({ value: { value: 'menu', version: 1 } } as never)
+      : e.key === 'cursor'
+        ? ({ value: { value: 'session', version: 1 } } as never)
+        : e.key === 'note'
+          ? ({
+              value: {
+                value: { mood: 'daily', anim: 'hearts', title: 'Токен-тян ♡ совет', lines: ['…'], shoutId: 1 },
+                version: 1,
+              },
+            } as never)
+          : next(e),
   )
   // The session loads her language from the store.
   await start($ as never)
@@ -1004,7 +1007,14 @@ test('the settings button turns the pings on and off, and is kept', async ($, on
   } as never)
   const face = async () => (await ui.find({ type: 'Button', key: 'warm' }))?.text ?? ''
 
+  // The menu, its settings, and down their branch to the cache's.
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'settings' })
+
+  for (let step = 0; step < 5; step += 1) {
+    await ui.press({ key: 'key-down' })
+  }
+
   expect(await face()).toContain('Кэш: сжать')
   await ui.press({ key: 'warm' })
   expect(w.kept.get('warm')).toBe(true)

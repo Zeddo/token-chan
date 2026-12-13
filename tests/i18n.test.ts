@@ -3,7 +3,7 @@ import { expect, mock, test, type Engine, type Mounted } from 'claude-code/testi
 
 import { drawChart, type Palette, type Segment } from '../hooks/chart'
 import { LANGS, WORDS, pluralOne, pluralRu, pluralTwo } from '../hooks/i18n'
-import { MAP_GAP, crumbsOf, mapOf, widthOf, type Mapped } from '../hooks/map'
+import { MENU, crumbsOf, rowsOf, stepsToPage, wayTo, type Row as MapRow } from '../hooks/map'
 import { cellsOf } from '../hooks/width'
 
 // Her five languages: English unless the person picks another, by the
@@ -21,6 +21,7 @@ const SHOUT_COLUMNS = 48
 const NAME_COLUMNS = 9
 // Japanese names may take up to this many: the names' column widens to fit.
 const NAME_MAX_COLUMNS = 12
+// A row of the menu: its lead, its face, and «◀» after the widest of them.
 const MAP_COLUMNS = 40
 const PALETTE: Palette = { spent: 'S', without: 'W', gap: 'G', axis: 'A', text: 'T' }
 const LIGHT = { context: { tokens: 20_000 }, rateLimits: [], startedAt: NOW }
@@ -91,25 +92,33 @@ test('by default she speaks English: a tip, its menu, the hint, the way and the 
   const ui = await band($)
 
   expect((await ui.find({ type: 'Text', text: /Token-chan ♡ new task — new session/ }))?.text).toContain('new session')
-  expect(await faceOf(ui, 'stats')).toContain('≡ Statistics →')
-  expect(await faceOf(ui, 'settings')).toContain('☼ Settings →')
+  expect(await faceOf(ui, 'menu')).toContain('≡ Menu')
   expect(await faceOf(ui, 'hide')).toContain('× Hide')
   expect(await faceOf(ui, 'tip')).toContain('Tip →')
-  expect((await ui.find({ type: 'Text', text: /↑ digits 1–4 in an empty prompt/ }))?.text).toContain('digits')
+  expect((await ui.find({ type: 'Text', text: /↑ digits 1–3 in an empty prompt/ }))?.text).toContain('digits')
   expect((await ui.find({ type: 'Text', text: /── ♡ tip of the day/ }))?.text).toContain('──')
 
   // The digits never move, whatever the language.
-  expect((await ui.findAll({ type: 'Button' })).slice(0, 3).map(one => [one.key, one.props.hotkey])).toEqual([
-    ['stats', '1'],
-    ['settings', '2'],
-    ['hide', '3'],
+  expect((await ui.findAll({ type: 'Button' })).slice(0, 2).map(one => [one.key, one.props.hotkey])).toEqual([
+    ['menu', '1'],
+    ['hide', '2'],
   ])
 
-  // The way and the map in English too.
+  // The menu, its way and what its keys do, in English too.
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'stats' })
-  expect((await ui.find({ type: 'Text', text: /menu › statistics: how many days\?/ }))?.text).toContain('──')
-  expect((await ui.find({ type: 'Text', text: /≡ Statistics ◀/ }))?.text).toContain('├')
+  expect((await ui.find({ type: 'Text', text: /^── ♡ menu › statistics ─+$/ }))?.text).toContain('──')
+  expect(await faceOf(ui, 'stats')).toBe('≡ Statistics ▾')
+  expect(await faceOf(ui, 'settings')).toBe('☼ Settings ▸')
   expect(await faceOf(ui, 'saved')).toContain('♡ Saved')
+  expect(await faceOf(ui, 'days-30')).toBe('30 days')
+  expect(await faceOf(ui, 'key-open')).toBe('Enter open')
+  expect(await faceOf(ui, 'key-back')).toBe('Esc back')
+  expect((await ui.find({ type: 'Text', text: /^ choose · $/ }))?.text).toContain('choose')
+
+  // Up and out, back to her tip.
+  await ui.press({ key: 'key-back' })
+  await ui.press({ key: 'key-back' })
   await ui.unmount()
 
   // Off the terminal her call stands still: «Senpai!».
@@ -130,7 +139,7 @@ test('her heavy-session warning in English carries «⇣ Compact» and «♡ Age
   expect(await faceOf(ui, 'compact')).toContain('⇣ Compact')
   expect(await faceOf(ui, 'agent')).toContain('♡ Agent')
   expect(await faceOf(ui, 'mute')).toContain("It's needed, hush")
-  expect((await ui.find({ type: 'Button', key: 'compact' }))?.props.hotkey).toBe('4')
+  expect((await ui.find({ type: 'Button', key: 'compact' }))?.props.hotkey).toBe('3')
   await ui.unmount()
 })
 
@@ -153,7 +162,7 @@ test('/token-chan lang es switches to Spanish and keeps it; without a language s
   // The menu follows at once; what she says next is in Spanish.
   const ui = await band($)
 
-  expect(await faceOf(ui, 'stats')).toContain('≡ Estadísticas →')
+  expect(await faceOf(ui, 'menu')).toContain('≡ Menú')
   expect(await faceOf(ui, 'hide')).toContain('× Cerrar')
 
   await say($, '')
@@ -174,8 +183,8 @@ test('a new session with Spanish kept in the store speaks Spanish from the start
   const ui = await band($)
 
   expect((await ui.find({ type: 'Text', text: /Token-chan ♡ tarea nueva — sesión nueva/ }))?.text).toContain('sesión')
-  expect(await faceOf(ui, 'settings')).toContain('☼ Ajustes →')
-  expect((await ui.find({ type: 'Text', text: /↑ números 1–4 con la entrada vacía/ }))?.text).toContain('números')
+  expect(await faceOf(ui, 'menu')).toContain('≡ Menú')
+  expect((await ui.find({ type: 'Text', text: /↑ números 1–3 con la entrada vacía/ }))?.text).toContain('números')
 
   await say($, 'stale')
   expect((await ui.find({ type: 'Text', text: /me dormí, la caché se enfrió \(pausa 2 h 15 min\)/ }))?.text).toContain(
@@ -183,59 +192,58 @@ test('a new session with Spanish kept in the store speaks Spanish from the start
   )
   expect(await faceOf(ui, 'compact')).toContain('⇣ Compactar')
 
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'stats' })
-  expect((await ui.find({ type: 'Text', text: /menú › estadísticas: ¿cuántos días\?/ }))?.text).toContain('──')
+  expect((await ui.find({ type: 'Text', text: /^── ♡ menú › estadísticas ─+$/ }))?.text).toContain('──')
   expect(await faceOf(ui, 'days-7')).toContain('7 días')
   await ui.unmount()
 })
 
-test('the settings button cycles the language en → ru → es → ja → zh → en, kept in the store', async ($, on) => {
+test('the language node cycles en → ru → es → ja → zh → en in place, kept in the store', async ($, on) => {
   const { kept } = engine(on)
 
   await start($)
   await say($, '')
 
   const ui = await band($)
-  const hotkeys = async () => [
-    (await ui.find({ type: 'Button', key: 'lang' }))?.props.hotkey,
-    (await ui.find({ type: 'Button', key: 'warm' }))?.props.hotkey,
-    (await ui.find({ type: 'Button', key: 'back' }))?.props.hotkey,
+  // The node keeps its place, and the menu around it follows the language.
+  const seen = async () => [
+    await faceOf(ui, 'lang'),
+    await faceOf(ui, 'ticker'),
+    await faceOf(ui, 'warm'),
+    (await ui.find({ type: 'Text', text: /^── ♡ / }))?.text.replace(/ ─+$/, ''),
   ]
 
+  // The menu, its settings, and down their branch to the language.
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'settings' })
-  expect(await faceOf(ui, 'lang')).toContain('Language: EN')
-  // After the five older settings, then the cache's, before «← Back».
-  expect(await hotkeys()).toEqual(['6', '7', '8'])
-  expect(await faceOf(ui, 'warm')).toContain('Cache: compact')
 
-  await ui.press({ key: 'lang' })
-  expect(await faceOf(ui, 'lang')).toContain('Язык: RU')
-  expect(await faceOf(ui, 'map')).toContain('Карта: да')
+  for (let step = 0; step < 4; step += 1) {
+    await ui.press({ key: 'key-down' })
+  }
+
+  expect(await seen()).toEqual(['Language: EN', 'Ticker: ↓', 'Cache: compact', '── ♡ menu › settings'])
+
+  await ui.press({ key: 'key-open' })
+  expect(await seen()).toEqual(['Язык: RU', 'Лента: ↓', 'Кэш: сжать', '── ♡ меню › настройки'])
   expect(kept.get('lang')).toBe('ru')
-  expect((await ui.find({ type: 'Text', text: /меню › настройки/ }))?.text).toContain('──')
 
   await ui.press({ key: 'lang' })
-  expect(await faceOf(ui, 'lang')).toContain('Idioma: ES')
-  expect(await faceOf(ui, 'map')).toContain('Mapa: sí')
+  expect(await seen()).toEqual(['Idioma: ES', 'Cinta: ↓', 'Caché: compactar', '── ♡ menú › ajustes'])
   expect(kept.get('lang')).toBe('es')
 
-  await ui.press({ key: 'lang' })
-  expect(await faceOf(ui, 'lang')).toContain('言語: JA')
-  expect(await faceOf(ui, 'map')).toContain('地図: オン')
+  await ui.press({ key: 'key-open' })
+  expect(await seen()).toEqual(['言語: JA', '流れ: ↓', 'キャッシュ: 圧縮', '── ♡ メニュー › 設定'])
   expect(kept.get('lang')).toBe('ja')
-  expect((await ui.find({ type: 'Text', text: /メニュー › 設定/ }))?.text).toContain('──')
-  expect(await hotkeys()).toEqual(['6', '7', '8'])
 
-  await ui.press({ key: 'lang' })
-  expect(await faceOf(ui, 'lang')).toContain('语言: ZH')
-  expect(await faceOf(ui, 'map')).toContain('地图: 开')
+  await ui.press({ key: 'key-open' })
+  expect(await seen()).toEqual(['语言: ZH', '滚动: ↓', '缓存: 压缩', '── ♡ 菜单 › 设置'])
   expect(kept.get('lang')).toBe('zh')
-  expect((await ui.find({ type: 'Text', text: /菜单 › 设置/ }))?.text).toContain('──')
-  expect(await hotkeys()).toEqual(['6', '7', '8'])
 
-  await ui.press({ key: 'lang' })
-  expect(await faceOf(ui, 'lang')).toContain('Language: EN')
+  await ui.press({ key: 'key-open' })
+  expect(await faceOf(ui, 'lang')).toBe('Language: EN')
   expect(kept.get('lang')).toBe('en')
+  expect(await faceOf(ui, 'key-down')).toBe('↓')
   await ui.unmount()
 })
 
@@ -250,13 +258,13 @@ test('/token-chan lang ja and lang zh switch and are kept; a new session starts 
 
   const ui = await band($)
 
-  expect(await faceOf(ui, 'stats')).toContain('≡ 統計 →')
+  expect(await faceOf(ui, 'menu')).toContain('≡ メニュー')
   expect(await faceOf(ui, 'hide')).toContain('× 隠す')
   expect(await say($, 'lang')).toContain('今は日本語で話しています')
 
   expect(await say($, 'lang ZH')).toBe('Token酱：好的，现在我说中文啦 ♡')
   expect(kept.get('lang')).toBe('zh')
-  expect(await faceOf(ui, 'settings')).toContain('☼ 设置 →')
+  expect(await faceOf(ui, 'menu')).toContain('≡ 菜单')
   await say($, 'stale')
   expect((await ui.find({ type: 'Text', text: /Token酱 ♡ 我睡着了，缓存凉了（离开 2 小时 15 分钟）/ }))?.text).toContain('缓存')
   expect(await faceOf(ui, 'compact')).toContain('⇣ 压缩')
@@ -275,11 +283,13 @@ test('a new session with Japanese kept speaks Japanese from its command line on'
   const ui = await band($)
 
   expect((await ui.find({ type: 'Text', text: /トークンちゃん ♡ 新しい作業は新しいセッションで/ }))?.text).toContain('セッション')
-  expect((await ui.find({ type: 'Text', text: /↑ 入力欄が空なら数字 1–4/ }))?.text).toContain('数字')
+  expect((await ui.find({ type: 'Text', text: /↑ 入力欄が空なら数字 1–3/ }))?.text).toContain('数字')
 
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'stats' })
-  expect((await ui.find({ type: 'Text', text: /メニュー › 統計: 何日分？/ }))?.text).toContain('──')
+  expect((await ui.find({ type: 'Text', text: /^── ♡ メニュー › 統計 ─+$/ }))?.text).toContain('──')
   expect(await faceOf(ui, 'days-7')).toContain('7日間')
+  expect(await faceOf(ui, 'key-back')).toBe('Esc 戻る')
   await ui.unmount()
 })
 
@@ -407,25 +417,65 @@ function days(count: number, spent: number, saved: number): { days: string[]; sp
   return { days: all, spent: all.map((_, at) => spent + (at % 7)), saved: all.map((_, at) => (at < count / 2 ? 0 : saved)) }
 }
 
-test('in every language the map, the way, the chart, the row names, her calls and her tips fit, in cells', () => {
-  const places = ['home', 'stats', 'session', 'days', 'saved', 'settings'] as const
-  const flat = (row: readonly Mapped[]): string => row.map(one => one.text).join('')
+// Every face a node of the menu can show in a language, its values all tried.
+const facesOf = (w: (typeof WORDS)['en'], row: MapRow): string[] => {
+  const days = /^days-(\d+)$/.exec(row.id)?.[1]
+
+  return row.isBranch
+    ? [`${row.id === 'stats' ? w.map.stats : w.map.settings} ${row.isOpen ? '▾' : '▸'}`]
+    : days !== undefined
+      ? [w.daysFace(Number(days))]
+      : row.id === 'session'
+        ? [w.buttons.session.face]
+        : row.id === 'saved'
+          ? [w.buttons.saved.face]
+          : row.id === 'hide'
+            ? [w.buttons.hide.face]
+            : row.id === 'skin'
+              ? Object.values(w.skins).map(w.skinFace)
+              : row.id === 'size'
+                ? [w.sizeFace(true), w.sizeFace(false)]
+                : row.id === 'ticker'
+                  ? [w.tickerFace('↓'), w.tickerFace('→')]
+                  : row.id === 'limit'
+                    ? Object.values(w.strictness).map(w.limitFace)
+                    : row.id === 'lang'
+                      ? LANGS.map(one => w.langFace(one.toUpperCase()))
+                      : [w.warmFace(true), w.warmFace(false)]
+}
+// How a row of the menu starts: the open branch's mark, or a leaf's line.
+const leadOf = (row: MapRow): string => (row.depth === 0 ? '▶ ' : '  │ ')
+const NODES = MENU.flatMap(one => [one.id, ...(one.kids ?? []).map(kid => kid.id)])
+
+test('in every language the menu, the way, the chart, the row names, her calls and her tips fit, in cells', () => {
   // Each failure names its language and words.
   const fits = (lang: string, words: string, most: number) => expect([lang, words, cellsOf(words) <= most]).toEqual([lang, words, true])
 
   for (const lang of LANGS) {
     const w = WORDS[lang]
 
-    // The map: narrow enough, each place marked once.
-    for (const here of places) {
-      const rows = mapOf(here, lang)
+    // The menu with the cursor on each node, every value tried: each row with
+    // its lead, then «◀» two cells after the widest, narrow enough; a gloss
+    // beside it within a message's width; the way above within it too.
+    for (const here of NODES) {
+      const rows = rowsOf(here, 8)
+      const reach = Math.max(...rows.flatMap(row => facesOf(w, row).map(face => cellsOf(leadOf(row) + face))))
 
-      expect(widthOf(rows)).toBeLessThan(MAP_COLUMNS)
-      expect(rows.filter(row => flat(row).endsWith(' ◀')).length).toBe(1)
+      expect([lang, here, reach + 3 <= MAP_COLUMNS]).toEqual([lang, here, true])
+      fits(lang, `── ♡ ${crumbsOf(wayTo(here), lang)} `, TEXT_COLUMNS)
 
-      // The rule above her message: its words and the line's start.
-      fits(lang, `── ♡ ${crumbsOf(here, { period: 365 }, lang) ?? ''} `, TEXT_COLUMNS)
+      for (const gloss of here === 'limit' ? [w.gloss.limit(250)] : here === 'warm' ? [w.gloss.warm] : []) {
+        fits(lang, `${' '.repeat(reach + 3)}${gloss}`, TEXT_COLUMNS)
+      }
     }
+
+    // The way above each page of statistics, a long span too.
+    for (const page of ['session', 'days-365', 'saved']) {
+      fits(lang, `── ♡ ${crumbsOf(stepsToPage(page), lang)} `, TEXT_COLUMNS)
+    }
+
+    // The menu's last row: what its keys do.
+    fits(lang, `↑ ↓ ${w.keys.choose} · Enter ${w.keys.open} · Esc ${w.keys.back}`, TEXT_COLUMNS)
 
     // The chart and its legend within the statistics' width, and its quiet lines.
     for (const chart of [days(30, 4, 1.5), days(365, 9_000, 600)]) {
@@ -486,11 +536,6 @@ test('in every language the map, the way, the chart, the row names, her calls an
       fits(lang, line, TEXT_COLUMNS)
     }
 
-    // The settings page's lines, each within the message.
-    for (const line of w.settingsPage(w.strictness.normal, 150, 80)) {
-      fits(lang, line, TEXT_COLUMNS)
-    }
-
     // Her tips: the title beside her name, each line within the message.
     for (const one of w.tips) {
       fits(lang, `${w.name} ♡ ${one.title}`, TEXT_COLUMNS)
@@ -500,9 +545,6 @@ test('in every language the map, the way, the chart, the row names, her calls an
       }
     }
   }
-
-  // The map in cells: a Japanese row is as wide as it is drawn.
-  expect(widthOf([[{ text: '♡ メニュー', tone: 'here' }]])).toBe(10)
 })
 
 // A drawn element, as `ui.drawn()` gives it.
@@ -553,20 +595,11 @@ const linesOf = (node: unknown): string[] =>
 // A drawing on the terminal, whose moving parts can be stepped on.
 type Drawing = Mounted<'terminal', 'AbovePrompt'>
 
-// The band as drawn: her margin, her picture, the gap and her column (`band`),
-// then the map's gap and the map (`map`); the whole; whether the map is there.
-async function layoutOf(ui: Drawing): Promise<{ band: number; map: number; whole: number; isMapped: boolean; lines: string[] }> {
-  const root = (await ui.drawn()) as Drawn
-  const parts = (root.children ?? []).filter(one => one !== null && typeof one === 'object')
-  const sum = (some: unknown[]): number => some.reduce<number>((total, one) => total + across(one), 0)
+// The band as drawn: the cells across it, and every line of its text.
+async function layoutOf(ui: Drawing): Promise<{ whole: number; lines: string[] }> {
+  const root = await ui.drawn()
 
-  return {
-    band: sum(parts.slice(0, 4)),
-    map: sum(parts.slice(4)),
-    whole: across(root),
-    isMapped: (await ui.find({ type: 'Text', text: / ◀$/ })) !== undefined,
-    lines: linesOf(root),
-  }
+  return { whole: across(root), lines: linesOf(root) }
 }
 
 // What each of her moving parts (her call, her message, her picture, her
@@ -593,13 +626,6 @@ async function misfits(ui: Drawing): Promise<string[]> {
   return found
 }
 
-// Her pages, by the place the map marks on each.
-const PLACES: Record<string, 'stats' | 'saved' | 'session' | 'settings'> = {
-  period: 'stats',
-  saved: 'saved',
-  session: 'session',
-  settings: 'settings',
-}
 const NARROW_80 = { columns: 80, rows: 40 }
 const WIDE_160 = { columns: 160, rows: 50 }
 const ROOMY = { columns: 400, rows: 50 }
@@ -615,11 +641,11 @@ const HEAVY = {
   startedAt: NOW - 80 * MINUTE,
 }
 
-// Six pages, each drawn five times over (roomy with its moving parts stepped,
-// 80, 160, and either side of where the map fits): more than the default five
-// seconds, so it gets twenty.
+// Her message, her menu on each branch and two pages of statistics, each
+// drawn three times over (roomy with its moving parts stepped, at 80 and at
+// 160 columns): more than the default five seconds, so it gets twenty.
 for (const lang of ['ja', 'zh'] as const) {
-  test(`in ${lang} nothing runs past the window, the map shows exactly where it fits, digits 1–3 stay`, { timeoutMs: 20_000 }, async ($, on) => {
+  test(`in ${lang} nothing runs past the window on her message, her menu and its pages; digits 1–2 stay`, { timeoutMs: 20_000 }, async ($, on) => {
     engine(on, { lang }, HEAVY)
     await start($)
     await say($, '')
@@ -632,100 +658,77 @@ for (const lang of ['ja', 'zh'] as const) {
         viewport,
         props: { hasSurvey: false },
       } as never) as Promise<Drawing>
-    // A press, as the person makes it; what she shows stays for the next mount.
-    const press = async (key: string) => {
+    // Presses, as the person makes them; what she shows stays for the next mount.
+    const press = async (...keys: string[]) => {
       const ui = await at(WIDE_160)
 
-      await ui.press({ key })
+      for (const key of keys) {
+        await ui.press({ key })
+      }
+
       await ui.unmount()
     }
     const digits = async () => {
       const ui = await at(NARROW_80)
-      const first = (await ui.findAll({ type: 'Button' })).slice(0, 3).map(one => [one.key, one.props.hotkey])
+      const first = (await ui.findAll({ type: 'Button' })).slice(0, 2).map(one => [one.key, one.props.hotkey])
 
       await ui.unmount()
 
       return first
     }
-    // One page of hers, at 80 and 160 columns and where the map just fits.
-    const check = async (page: string) => {
+    // One place of hers: her moving parts within their regions, no line wider
+    // than the window at 80 columns, and the whole band within it at 160; her
+    // menu, whose way's rule fits the room it has, at 80 too.
+    const check = async (place: string) => {
       const roomy = await at(ROOMY)
-      const drawn = await layoutOf(roomy)
 
-      expect([page, await misfits(roomy)]).toEqual([page, []])
-      expect([page, drawn.isMapped]).toEqual([page, page !== 'home'])
+      expect([place, await misfits(roomy)]).toEqual([place, []])
       await roomy.unmount()
 
       for (const viewport of [NARROW_80, WIDE_160]) {
         const ui = await at(viewport)
         const seen = await layoutOf(ui)
-        const where = `${page} at ${viewport.columns}`
+        const where = `${place} at ${viewport.columns}`
 
-        // The band itself is the same at any width; the map comes only where
-        // band and map fit side by side.
-        expect([where, seen.band]).toEqual([where, drawn.band])
-        expect([where, seen.isMapped]).toEqual([where, page !== 'home' && drawn.band + drawn.map <= viewport.columns])
-
-        // Drawn with the map, or at 160 columns, nothing runs past the window.
-        if (seen.isMapped || viewport === WIDE_160) {
+        if (viewport === WIDE_160 || place.startsWith('menu')) {
           expect([where, seen.whole <= viewport.columns]).toEqual([where, true])
         }
 
-        // No single line is wider than the window.
         for (const line of seen.lines) {
           expect([where, line, cellsOf(line) <= viewport.columns]).toEqual([where, line, true])
         }
 
         await ui.unmount()
       }
-
-      if (page !== 'home') {
-        // Where the map just fits it shows; a column less, it stays away: her
-        // sums agree with the cells drawn to the column.
-        const fit = drawn.band + drawn.map
-
-        expect(drawn.map).toBe(MAP_GAP + widthOf(mapOf(PLACES[page] ?? 'home', lang)))
-
-        for (const [columns, isMapped] of [
-          [fit, true],
-          [fit - 1, false],
-        ] as const) {
-          const ui = await at({ columns, rows: 50 })
-
-          expect([page, columns, (await layoutOf(ui)).isMapped]).toEqual([page, columns, isMapped])
-          await ui.unmount()
-        }
-      }
     }
 
-    // Her tip: 1 statistics, 2 settings, 3 hide, whatever the language.
+    // Her tip: 1 the menu, 2 hide, whatever the language.
     expect(await digits()).toEqual([
-      ['stats', '1'],
-      ['settings', '2'],
-      ['hide', '3'],
+      ['menu', '1'],
+      ['hide', '2'],
     ])
     await check('home')
-    // The statistics' choice, «♡ Saved», then the session's statistics.
+    // The menu folded, then its statistics, «♡ Saved» and the session's.
+    await press('menu')
+    await check('menu')
     await press('stats')
-    await check('period')
-    await press('saved')
+    await check('menu: statistics')
+    await press('key-down', 'key-down', 'key-down', 'key-down', 'key-open')
     await check('saved')
-    await press('back')
-    await press('session')
+    await press('back', 'key-up', 'key-up', 'key-up', 'key-up', 'key-open')
     await check('session')
-    // Back home, then the settings.
-    await press('back')
-    await press('back')
-    await press('settings')
-    await check('settings')
-    await press('back')
+    // Back to the menu, its settings, down to the cache's with its gloss.
+    await press('back', 'settings')
+    await check('menu: settings')
+    await press('key-down', 'key-down', 'key-down', 'key-down', 'key-down')
+    await check('menu: the cache')
+    await press('key-back', 'key-back')
 
-    // Her heavy-session warning: the same three first, her own after them.
+    // Her heavy-session warning: the same two first, her own after them.
     await say($, 'big')
     expect(await digits()).toEqual([
-      ['stats', '1'],
-      ['settings', '2'],
-      ['hide', '3'],
+      ['menu', '1'],
+      ['hide', '2'],
     ])
     await check('home')
   })

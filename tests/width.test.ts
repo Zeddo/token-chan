@@ -26,7 +26,7 @@ test('cells: ASCII and Cyrillic take one a character, Japanese and Chinese two, 
 })
 
 test('her own symbols, the box lines, the sextants and the braille stay at one cell', () => {
-  const glyphs = '♡◀›·✓×←→☼≡⇣↑↓≈—…─│┄├└━✦🬀🬻⠀⣿⢂'
+  const glyphs = '♡◀▶▸▾›·✓×←→☼≡⇣↑↓≈—…─│┄├└━✦🬀🬻⠀⣿⢂'
 
   for (const glyph of glyphs) {
     expect([glyph, cellOf(glyph.codePointAt(0) ?? 0)]).toEqual([glyph, 1])
@@ -67,7 +67,8 @@ test('her icons take one cell as the terminals draw them: × and ☼, never ✕ 
   }
 
   expect(WORDS.en.buttons.hide.face).toBe('× Hide')
-  expect(WORDS.en.buttons.settings.face).toBe('☼ Settings →')
+  expect(WORDS.en.buttons.menu.face).toBe('≡ Menu')
+  expect(WORDS.en.map.settings).toBe('☼ Settings')
   expect(WORDS.ru.map.settings).toBe('☼ Настройки')
 })
 

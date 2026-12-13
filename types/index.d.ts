@@ -90,13 +90,10 @@ export type Skin = 'neko' | 'term' | 'sakura' | 'cyber' | 'theme'
 // `full`: the whole band; `mini`: she peeks over the edge beside three rows.
 export type Size = 'full' | 'mini'
 
-// Which page of her menu the digits press: the actions, or the settings.
-// `period` is where the statistics' span is picked.
-export type Page = 'main' | 'settings' | 'period'
-
-// Where the person is in the menu, as its map marks it: her message (`home`),
-// the statistics' choice, one of the three statistics, or the settings.
-export type Place = 'home' | 'stats' | 'session' | 'days' | 'saved' | 'settings'
+// What her band shows: her message or a statistic (`main`), or her menu
+// (`menu`), drawn in place of the message. An older version kept `settings`
+// or `period` here; those are read as `main`.
+export type Page = 'main' | 'menu'
 
 declare module 'claude-code' {
   interface PluginState {
@@ -121,8 +118,9 @@ declare module 'claude-code' {
       slept: Slept | null
       // What the counted compactions saved in this session.
       savedSession: Saved
-      // Whether the menu's map is drawn beside the band while the menu is walked.
-      mapOn: boolean
+      // The node of the menu the cursor is on (map.ts), where the menu opens
+      // again; empty before the person has walked it: its first node.
+      cursor: string
       // The language she speaks, kept in the store under `lang` as well.
       lang: Lang
       // Whether she keeps the one-hour cache warm with pings while the person

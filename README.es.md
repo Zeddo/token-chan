@@ -16,8 +16,8 @@ cuánto ahorró compactar, con un gráfico.
 Está dibujada con los propios caracteres de la terminal y animada. **Habla
 cinco idiomas: inglés por defecto, y también ruso, español, japonés y chino.**
 Para que hable español, escribe una vez `/token-chan lang es`: recordará tu
-elección entre sesiones. O en el menú: «☼ Settings →» y luego el botón
-«Language: EN», hasta que muestre «Idioma: ES». Para volver al inglés:
+elección entre sesiones. O en el menú: «≡ Menu» → «☼ Settings» y luego la
+fila «Language: EN», hasta que muestre «Idioma: ES». Para volver al inglés:
 `/token-chan lang en`; al ruso: `/token-chan lang ru`; al japonés:
 `/token-chan lang ja`; al chino: `/token-chan lang zh`. Abajo, los botones se
 muestran en español.
@@ -93,47 +93,74 @@ Debajo de su mensaje hay una fila de botones. **Haz clic en un botón o escribe
 su número con la línea de entrada vacía.** La pista debajo de los botones dice
 qué números funcionan en ese momento.
 
+- **El 1 es siempre «≡ Menú» y el 2 siempre «× Cerrar»**, en cualquier
+  idioma. Lo que ofrece el mensaje viene después: «⇣ Compactar», «♡ Agente»
+  (hacer un agente), «Consejo →» (siguiente consejo), «Hace falta, shh» (esta
+  sesión tiene que ser larga, deja de avisarme).
+
 ### El menú
 
+«≡ Menú» abre su menú en el lugar de su mensaje, junto a su dibujo:
+
 ```
-♡ menú (su mensaje)
+── ♡ menú › ajustes ────────────
+  ≡ Estadísticas ▸
+▶ ☼ Ajustes ▾
+  │ Skin: neko  ◀
+  │ Vista: completa
+  │ Cinta: ↓
+  │ Aviso: normal
+  │ Idioma: ES
+  │ Caché: compactar
+  × Cerrar
+↑ ↓ elegir · Enter abrir · Esc atrás
+```
+
+- **La línea de arriba muestra dónde estás**, por ejemplo
+  `── ♡ menú › estadísticas › 30 días`.
+- **«◀» marca dónde estás.** Con la línea de entrada vacía, ↑ y ↓ lo mueven,
+  Enter abre una rama o pulsa la fila, y Esc o ← suben un paso: de una hoja a
+  su rama, y de ahí de vuelta a su mensaje. Mientras Claude responde, Esc
+  sigue siendo de Claude Code y detiene la respuesta; ← sigue subiendo.
+  También puedes hacer clic en su franja (o pulsar ctrl+x tab) y recorrerla
+  con las mismas teclas.
+- **Cada fila es un botón**: haz clic en ella en la terminal, en la app de
+  escritorio o en VS Code. «↑», «↓», «Enter abrir» y «Esc atrás» en la fila de
+  la pista también son botones. En la app de escritorio, en VS Code y en el
+  móvil hay un botón «← Atrás» debajo del menú.
+- **Solo está abierta la rama en la que estás**, así que el menú no es más
+  alto que su dibujo. Una rama más larga se desplaza: «↑» o «↓» en el borde de
+  la lista dice que hay más.
+- **Una estadística** (Sesión, 7, 14 o 30 días, ♡ Ahorro) se abre en el lugar
+  del menú, con el camino arriba. «← Atrás» (número 1), Esc o ← vuelven al
+  menú donde estabas. Si detrás no hay un mensaje suyo (abriste la estadística
+  con un comando), al salir del menú ella se cierra.
+- `/token-chan menu` abre el menú al instante, y `/token-chan settings` lo
+  abre en los ajustes.
+
+```
+♡ menú
 ├ ≡ Estadísticas
 │ ├ Sesión · 7 · 14 · 30 días
 │ └ ♡ Ahorro (el gráfico)
 ├ ☼ Ajustes
-│ ├ skin · vista · cinta · aviso · mapa
-│ └ idioma · caché
-└ consejo · compactar · agente · cerrar
+│ └ skin · vista · cinta · aviso · idioma · caché
+└ × Cerrar
 ```
-
-- **Los números 1, 2 y 3 nunca cambian**, en ningún idioma. En cada uno de sus
-  mensajes, 1 es «≡ Estadísticas →», 2 es «☼ Ajustes →», 3 es «× Cerrar». Lo
-  que ofrece el mensaje viene después: «⇣ Compactar», «♡ Agente» (hacer un
-  agente), «Consejo →» (siguiente consejo), «Hace falta, shh» (esta sesión
-  tiene que ser larga, deja de avisarme).
-- **«← Atrás» siempre sube un paso.** De una estadística a la elección de
-  estadísticas, y de ahí de vuelta a su mensaje. Si no hay un mensaje detrás
-  (abriste la estadística con un comando), ella se cierra.
-- **La línea sobre su mensaje muestra dónde estás**, por ejemplo
-  `── ♡ menú › estadísticas › 30 días`.
-- **A la derecha se abre un mapa del menú** mientras recorres el menú: marca
-  dónde estás con «◀» e ilumina el camino hasta allí. Necesita una ventana
-  ancha, unas 140 columnas (unas 195 en la página de ajustes); en una más
-  angosta, solo la línea de arriba muestra el camino. Para apagarlo:
-  Ajustes → «Mapa: sí».
 
 ### Ajustes
 
-Cada ajuste es un botón; cada pulsación pasa al siguiente valor, y ella lo
-recuerda entre sesiones.
+Cada ajuste es una fila de «☼ Ajustes»; cada pulsación (Enter o un clic) lo
+pasa al siguiente valor ahí mismo, en el menú, y ella lo recuerda entre
+sesiones. Con «◀» sobre «Aviso» o «Caché», una nota al lado dice qué
+significa el valor.
 
-| Botón | Qué cambia |
+| Fila | Qué cambia |
 | --- | --- |
 | «Skin» | colores: `neko` rosa y blanco, `term` fósforo verde, `sakura` azul noche, `cyber` neón, `theme` tu tema de Claude Code |
 | «Vista» | el dibujo completo, o `mini`: se asoma por el borde junto a unas pocas filas |
 | «Cinta» | su mensaje línea por línea (↓) o como una sola fila corrida (→) |
 | «Aviso» | desde qué tamaño de sesión avisa: estricto 100 mil, normal 150 mil, suave 250 mil tokens |
-| «Mapa» | el mapa del menú a la derecha, sí o no |
 | «Idioma» | su idioma, por turno: inglés («Language: EN»), ruso («Язык: RU»), español («Idioma: ES»), japonés («言語: JA») o chino («语言: ZH») |
 | «Caché» | mientras no estás: `compactar` la conversación (por defecto) o mantener la caché caliente (`calentar`) con sus pings, que cuestan un poco cada uno |
 
@@ -194,8 +221,8 @@ mensaje llega en el idioma nuevo.
   qué, las rutas de los archivos, las tareas abiertas y el próximo paso, lo que
   pediste recordar o evitar, las cifras exactas y los comandos. Tus propias
   palabras después de `/compact` van primero.
-- **Lo que ahorró compactar.** Estadísticas → «♡ Ahorro» (o `/token-chan
-  saved`): los dólares y tokens que ahorró compactar antes de que se enfriara
+- **Lo que ahorró compactar.** «≡ Menú» → Estadísticas → «♡ Ahorro» (o
+  `/token-chan saved`): los dólares y tokens que ahorró compactar antes de que se enfriara
   la caché, lo suyo (su «⇣ Compactar» incluido) y lo de Claude Code mientras
   no estabas, y sus pings menos lo que costaron, en la sesión, hoy, 7 y 30
   días y en total; también una fila
@@ -214,6 +241,8 @@ mensaje llega en el idioma nuevo.
 | Comando | Qué hace |
 | --- | --- |
 | `/token-chan` | el siguiente consejo |
+| `/token-chan menu` | su menú, abierto al instante |
+| `/token-chan settings` | su menú, abierto en los ajustes |
 | `/token-chan stats` | las estadísticas de esta sesión |
 | `/token-chan days 30` | estadísticas de los últimos días, según los registros de sesiones |
 | `/token-chan saved` | lo que ahorró compactar: lo suyo y lo de Claude Code mientras no estabas |
@@ -256,20 +285,26 @@ claude plugin test token-chan
   nunca con alguien ocupado, y contados por lo que cuestan y ahorran.
 - `tests/chart.test.ts` comprueba el gráfico braille y lo dibuja sobre
   «♡ Ahorro» en cada superficie.
-- `tests/navigation.test.ts` comprueba los números que nunca cambian,
-  «← Atrás», la línea que muestra el camino y el mapa.
+- `tests/navigation.test.ts` recorre su menú: los números de su mensaje, el
+  menú que se abre donde se dejó, ↑ ↓ Enter y Esc (con los botones de la fila
+  de la pista, porque el kit de pruebas no pulsa teclas), el acordeón, los
+  ajustes que cambian en su sitio, una estadística y la vuelta con el cursor
+  guardado, la ventana con sus marcas «↑»/«↓», una ventana angosta y el tamaño
+  mini, los clics en el escritorio y en el móvil, los comandos `menu` y
+  `settings`, y que la página, el cursor y el ajuste del mapa de una versión
+  anterior se ignoran.
 - `tests/i18n.test.ts` comprueba sus cinco idiomas: inglés por defecto, el
   cambio con el comando y con el botón, cada palabra en los cinco, y que cada
   traducción cabe en los anchos de su franja; en japonés y en chino dibuja la
-  franja a 80 y a 160 columnas y comprueba que nada se sale de la ventana y
-  que el mapa aparece justo donde cabe.
+  franja a 80 y a 160 columnas, recorre su mensaje, el menú, las
+  estadísticas y los ajustes, y comprueba que nada se sale de la ventana.
 - `tests/width.test.ts` comprueba cómo se mide el texto: un carácter japonés o
-  chino ocupa dos celdas, nada se corta por la mitad, y sus iconos (× y ☼)
-  ocupan una celda cada uno.
+  chino ocupa dos celdas, nada se corta por la mitad, y sus iconos (×, ☼ y
+  los ▶ ▸ ▾ del menú) ocupan una celda cada uno.
 - `tests/terminal.test.ts` comprueba cómo reconoce la terminal por su
   entorno, qué dibujo elige en cada una, que tu propia elección manda y que
-  `auto` se la devuelve, y que en celdas más bajas conserva sus proporciones
-  y nunca se sale de la ventana.
+  `auto` se la devuelve, que en celdas más bajas conserva sus proporciones y
+  nunca se sale de la ventana, y que su menú no es más alto que su dibujo.
 
 Los tres archivos de pruebas más antiguos (compact, chart, navigation) la
 ejecutan en ruso, el idioma en que se escribieron.

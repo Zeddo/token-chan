@@ -1,7 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test, type Engine, type Mounted } from 'claude-code/testing'
 
-import { MAP_GAP, mapOf, widthOf } from '../hooks/map'
 import { FULL, MINI, REFERENCE_SHAPE, canvasOf, stretchOf, styleFor, terminalOf, type Marks } from '../hooks/terminal'
 import { cellsOf } from '../hooks/width'
 
@@ -304,7 +303,7 @@ test('on Windows Terminal\'s shorter cells she is seated taller, and draws exact
   await ui.unmount()
 })
 
-test('a reported cell size is followed, and the band and map are measured with her seat', { timeoutMs: 15_000 }, async ($, on) => {
+test('a reported cell size is followed, and her menu is as tall as her picture', { timeoutMs: 15_000 }, async ($, on) => {
   // 11.4 × 23 pixels: nine rows, and so twenty-five columns keep her shape.
   engine(on, SEEN['windows-terminal'] ?? {}, { cell: { width: 11.4, height: 23 } })
   await begin($)
@@ -323,30 +322,18 @@ test('a reported cell size is followed, and the band and map are measured with h
     expect(cellsOf(textOf(row))).toBe(25)
   }
 
-  await ui.press({ key: 'stats' })
+  // Her menu takes as many rows as she does: here the settings' six fit
+  // whole under the top row's three, where the reference's eight scroll them.
+  await ui.press({ key: 'menu' })
+  await ui.press({ key: 'settings' })
 
-  // The band: her margin, her picture, the gap and her column; then the map.
-  const layout = async (viewport: { columns: number; rows: number }) => {
-    const one = await band($, viewport)
-    const root = (await one.drawn()) as Drawn
-    const parts = (root.children ?? []).filter(part => part !== null && typeof part === 'object')
-    const sum = (some: unknown[]): number => some.reduce<number>((total, part) => total + across(part), 0)
-    const seen = { band: sum(parts.slice(0, 4)), map: sum(parts.slice(4)), isMapped: (await one.find({ type: 'Text', text: / ◀$/ })) !== undefined }
+  const nodes = (await ui.findAll({ type: 'Button' })).map(one => one.key ?? '').filter(key => !key.startsWith('key-'))
 
-    await one.unmount()
+  expect(nodes).toEqual(['stats', 'settings', 'skin', 'size', 'ticker', 'limit', 'lang', 'warm', 'hide'])
+  expect(await ui.find({ type: 'Text', text: /^ {2}[↑↓] $/ })).toBe(undefined)
 
-    return seen
-  }
-  const roomy = await layout({ columns: 400, rows: 50 })
-
-  expect(roomy.isMapped).toBe(true)
-  expect(roomy.map).toBe(MAP_GAP + widthOf(mapOf('stats', 'en')))
-
-  // Where band and map just fit the map shows; a column less, it stays away.
-  const fit = roomy.band + roomy.map
-
-  expect((await layout({ columns: fit, rows: 50 })).isMapped).toBe(true)
-  expect((await layout({ columns: fit - 1, rows: 50 })).isMapped).toBe(false)
+  // Beside her seat, the whole band within the window.
+  expect(across(await ui.drawn())).toBeLessThan(WIDE.columns + 1)
   await ui.unmount()
 })
 
