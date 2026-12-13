@@ -12,9 +12,10 @@ const NOW = new Date(2026, 11, 12, 15, 0).getTime()
 const WIDE = { columns: 200, rows: 50 }
 const NARROW = { columns: 100, rows: 40 }
 
+// She speaks Russian here, as these tests were written in it.
 function engine(on: On, entries: Record<string, unknown> = {}): void {
   mock.clock(on, { now: NOW })
-  mock.store(on, entries)
+  mock.store(on, { lang: 'ru', ...entries })
   on('command.register', () => ({ value: { command: 'token-chan' } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: { context: { tokens: 20_000 }, rateLimits: [], startedAt: NOW } }) as never)
@@ -154,7 +155,7 @@ test('each place is marked once, the way to it lit, and the map is narrow enough
   const places = ['home', 'stats', 'session', 'days', 'saved', 'settings'] as const
 
   for (const here of places) {
-    const rows = mapOf(here)
+    const rows = mapOf(here, 'ru')
     const marked = rows.filter(row => flat(row).endsWith(' ◀'))
 
     expect(marked.length).toBe(1)
@@ -162,7 +163,7 @@ test('each place is marked once, the way to it lit, and the map is narrow enough
   }
 
   // On «♡ Сэкономила» the root and «Статистика» are the way there.
-  const way = mapOf('saved')
+  const way = mapOf('saved', 'ru')
     .flat()
     .filter(one => one.tone === 'way')
     .map(one => one.text)
@@ -173,6 +174,6 @@ test('each place is marked once, the way to it lit, and the map is narrow enough
   expect(placeOf('main', { isStats: true })).toBe('session')
   expect(placeOf('main', {})).toBe('home')
   expect(placeOf('period', { isStats: true, period: 14 })).toBe('stats')
-  expect(crumbsOf('days', { period: 14 })).toBe('меню › статистика › 14 дн.')
+  expect(crumbsOf('days', { period: 14 }, 'ru')).toBe('меню › статистика › 14 дн.')
   expect(crumbsOf('home', {})).toBe(undefined)
 })

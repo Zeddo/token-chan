@@ -44,7 +44,14 @@ export type Note = {
   tag?: string
   // «♡ Сэкономила»'s chart, drawn above its table; absent from older notes.
   chart?: Chart
+  // The language she said it in, set when it is shown: her call, the rule's
+  // word and the chart's legend follow it, while the menu follows the setting.
+  // Absent from older notes: then the setting.
+  lang?: Lang
 }
+
+// The language she speaks: English (the default), Russian or Spanish.
+export type Lang = 'en' | 'ru' | 'es'
 
 // What «♡ Сэкономила»'s chart is drawn from: one point a calendar day, oldest
 // first, today last, in dollars at API prices. `spent` is the journals'
@@ -107,6 +114,8 @@ declare module 'claude-code' {
       savedSession: Saved
       // Whether the menu's map is drawn beside the band while the menu is walked.
       mapOn: boolean
+      // The language she speaks, kept in the store under `lang` as well.
+      lang: Lang
     }
   }
 }

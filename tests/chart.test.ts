@@ -142,12 +142,12 @@ test('plot and chart: nothing to draw is said in one line, never an empty grid',
   expect(plot([], [], { columns: 20, rows: 4 }, PALETTE).length).toBe(0)
   expect(plot([0, 0, 0], [0, 0, 0], { columns: 20, rows: 4 }, PALETTE).length).toBe(0)
 
-  const empty = drawChart({ days: ['2026-12-11', '2026-12-12'], spent: [0, 0], saved: [0, 0] }, { columns: 66, rows: 8 }, PALETTE)
+  const empty = drawChart({ days: ['2026-12-11', '2026-12-12'], spent: [0, 0], saved: [0, 0] }, { columns: 66, rows: 8 }, PALETTE, 'ru')
 
   expect(empty.length).toBe(1)
   expect(text(empty[0] ?? [])).toContain('пока нечего рисовать')
 
-  const none = drawChart({ days: [], spent: [], saved: [] }, { columns: 66, rows: 8 }, PALETTE)
+  const none = drawChart({ days: [], spent: [], saved: [] }, { columns: 66, rows: 8 }, PALETTE, 'ru')
 
   expect(text(none[0] ?? [])).toBe('пока нечего рисовать: ни трат, ни экономии')
 
@@ -156,6 +156,7 @@ test('plot and chart: nothing to draw is said in one line, never an empty grid',
     { days: ['2026-12-12'], spent: [0], saved: [1], isSpentMissing: true },
     { columns: 66, rows: 8 },
     PALETTE,
+    'ru',
   )
 
   expect(missing.length).toBe(1)
@@ -163,7 +164,7 @@ test('plot and chart: nothing to draw is said in one line, never an empty grid',
 })
 
 test('chart: dollars on the axis, the dates under it, the legend, all within 66 columns', () => {
-  const rows = drawChart(sample(), { columns: 66, rows: 8 }, PALETTE)
+  const rows = drawChart(sample(), { columns: 66, rows: 8 }, PALETTE, 'ru')
   const lines = rows.map(text)
   const all = sample()
   const spent = running(all.spent).at(-1) ?? 0
@@ -204,12 +205,13 @@ test('asChart: a stored chart is read with fallbacks', () => {
   expect(cut?.saved).toEqual([2])
 })
 
-// The engine beneath her, as far as the drawing and the command need it.
+// The engine beneath her, as far as the drawing and the command need it. She
+// speaks Russian here, as these tests were written in it.
 function engine(on: On, now: number, entries: Record<string, unknown> = {}): { notes: unknown[] } {
   const w = { notes: [] as unknown[] }
 
   mock.clock(on, { now })
-  mock.store(on, entries)
+  mock.store(on, { lang: 'ru', ...entries })
   on('command.register', () => ({ value: { command: 'token-chan' } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: { context: { tokens: 20_000 }, rateLimits: [], startedAt: now } }) as never)
@@ -250,6 +252,8 @@ const seeded = (on: On, kept: unknown) =>
 test('«♡ Сэкономила» draws its chart above the table, on the terminal, the desktop and VS Code', async ($, on) => {
   engine(on, NOW)
   seeded(on, SAVINGS_NOTE)
+  // The session loads her language from the store.
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true } as never)
 
   for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     const ui = await $.ui.mount({

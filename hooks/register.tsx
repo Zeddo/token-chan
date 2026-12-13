@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionCompactResult, SessionUsage } from 'claude-code'
 
-import type { Anim, Chart, Mood, Note, Saved, Size, Skin, Slept, Ticker } from '../types'
+import type { Anim, Chart, Lang, Mood, Note, Saved, Size, Skin, Slept, Ticker } from '../types'
 import { asChart, drawChart } from './chart'
+import { DEFAULT_LANG, LANGS, isLang, isVerdict, wordsOf, type Words } from './i18n'
 import { MAP_GAP, crumbsOf, mapOf, placeOf, widthOf } from './map'
 
 // Token-chan: a neko girl above the prompt who says when the session is
@@ -33,7 +34,6 @@ const MUTED_MS = 365 * 24 * 60 * MINUTE
 const MODEL_NOTE_REPEAT_MS = 30 * MINUTE
 const TTL_MS = { '5m': 5 * MINUTE, '1h': 60 * MINUTE }
 const DAY_KEY = 'cheatDay'
-const NAME = 'Токен-тян'
 const PINK = '#ff7fc4'
 const PALE = '#ffd0ea'
 // The title is a plate: this ink on a pink ground.
@@ -45,16 +45,8 @@ const MODEL_NOTE = (k: number): string =>
   'never read large files whole, batch tool calls. If the work is routine or ' +
   'recurring, suggest a cheaper model or a dedicated agent or bot to the owner.'
 
-// What a press of «Сделать агента» asks Claude for.
-const AGENT_PROMPT = [
-  `${NAME}: владелец нажал кнопку «Сделать агента для рутины». Сделай так:`,
-  '1. Определи проект, над которым шла эта сессия (по файлам, которые ты в ней трогал).',
-  '2. Запусти подагента на дешёвой модели (haiku или sonnet), чтобы не раздувать этот разговор. Пусть он просмотрит CLAUDE.md проекта и последние журналы его сессий и найдёт повторяющуюся механическую работу: одинаковые проверки, выкладку, сводки, пакетные правки, чтение логов.',
-  '3. Покажи владельцу короткий список, до трёх кандидатов: что за работа, как часто она встречается, какой модели для неё хватит, какие инструменты нужны агенту.',
-  '4. Спроси через меню выбора, каких агентов создать.',
-  '5. Только после его выбора создай файлы агентов в ~/.claude/agents с полем model и скажи, как их вызывать.',
-  'Ничего не создавай без его выбора. Если рутины не нашлось, так и скажи.',
-].join('\n')
+// What a press of «Сделать агента» asks Claude for is the person's prompt, so
+// it is in her language: `agentPrompt` in i18n.ts.
 
 // What every compaction's summary is told to keep, whoever starts it: the
 // person's /compact (after their own words), Claude Code at its threshold or
@@ -85,6 +77,12 @@ const SIZE_KEY = 'size'
 // menu: on unless they turn it off in the settings, kept under this key.
 const mapOn = atom({ plugin: 'token-chan', key: 'mapOn' } as const, true)
 const MAP_KEY = 'map'
+// The language she speaks, kept under this key: English unless the person
+// picks Russian or Spanish (`/token-chan lang ru`, or the settings).
+const lang = atom({ plugin: 'token-chan', key: 'lang' } as const, DEFAULT_LANG)
+const LANG_KEY = 'lang'
+// Her words in the language she speaks now.
+const wordsNow = async ($: EngineInterface): Promise<Words> => wordsOf(await read($, lang))
 // Her triggers, in thousands of tokens; the person may move them.
 const bigK = atom({ plugin: 'token-chan', key: 'bigK' } as const, BIG_TOKENS / K)
 const staleK = atom({ plugin: 'token-chan', key: 'staleK' } as const, STALE_TOKENS / K)
@@ -102,8 +100,14 @@ const SAVED_KEY = 'savedDays'
 // What the settings' digit steps the heavy-session trigger through.
 const BIG_STEPS = [100, 150, 250]
 // The steps by name, so that nobody has to think in thousands of tokens.
-const strictness = (big: number): string =>
-  big <= 100 ? 'строго' : big <= 150 ? 'обычно' : big <= 250 ? 'мягко' : 'своя'
+const strictness = (w: Words, big: number): string =>
+  big <= 100
+    ? w.strictness.strict
+    : big <= 150
+      ? w.strictness.normal
+      : big <= 250
+        ? w.strictness.soft
+        : w.strictness.custom
 const LIMIT_MIN_K = 20
 const LIMIT_MAX_K = 2000
 
@@ -126,13 +130,14 @@ async function setLimits($: EngineInterface, big: number, stale: number): Promis
 }
 
 // A skin's colours: the title and plates, the text, the letters on a plate.
-const SKINS: Record<Skin, { name: string; main: string; pale: string; ink: string }> = {
-  neko: { name: 'неко', main: PINK, pale: PALE, ink: TITLE_INK },
-  term: { name: 'терминал', main: '#35ff6b', pale: '#9dffb5', ink: '#03200c' },
-  sakura: { name: 'сакура-ночь', main: '#f4a7c8', pale: '#c9d2f5', ink: '#141a33' },
-  cyber: { name: 'киберпанк', main: '#ff2bd6', pale: '#27f5ff', ink: '#0a0320' },
+// Their names are in i18n.ts, by language.
+const SKINS: Record<Skin, { main: string; pale: string; ink: string }> = {
+  neko: { main: PINK, pale: PALE, ink: TITLE_INK },
+  term: { main: '#35ff6b', pale: '#9dffb5', ink: '#03200c' },
+  sakura: { main: '#f4a7c8', pale: '#c9d2f5', ink: '#141a33' },
+  cyber: { main: '#ff2bd6', pale: '#27f5ff', ink: '#0a0320' },
   // Theme keys: they follow the person's own Claude Code theme.
-  theme: { name: 'под тему', main: 'claude', pale: 'text', ink: 'inverseText' },
+  theme: { main: 'claude', pale: 'text', ink: 'inverseText' },
 }
 // The order the settings' digit walks the skins in.
 const SKIN_ORDER: Skin[] = ['neko', 'sakura', 'cyber', 'term', 'theme']
@@ -160,46 +165,11 @@ const CHART_ROWS = 8
 // pale tones do not; and grey reads as what did not happen.
 const CHART_GREY = '#8c8c8c'
 const COUNTED_SECONDS = 5
-// The call's width in cells, as shout.tsx lays it out; a greeting fits in 38.
+// The call's width in cells, as shout.tsx lays it out; a greeting fits in 38
+// (37 in Spanish, whose call «¡Senpai!» is a cell longer). What she calls
+// out after «Семпай!», one at random by the kind of note, is `shouts` in
+// i18n.ts, with `fallbackShout` for a kind without any.
 const SHOUT_COLUMNS = 48
-const FALLBACK_SHOUT = 'Я могу Вам помочь!'
-// What she calls out after «Семпай!», one at random by the kind of note.
-const SHOUTS: Record<Mood | 'knead' | 'stats', string[]> = {
-  stats: [
-    'Я всё посчитала!',
-    'Вот Ваша статистика!',
-    'Цифры, цифры, цифры!',
-    'Отчёт готов, ня!',
-  ],
-  daily: [
-    'Просто хотела напомнить Вам…',
-    'У меня для Вас совет дня!',
-    'Можно Вас на минуточку?',
-    'Я тут кое-что вспомнила!',
-    'Маленький секретик для Вас!',
-  ],
-  big: [
-    'У меня для Вас важное заявление!',
-    'Я могу Вам помочь!',
-    'Мы с Вами слишком много болтаем!',
-    'Контекст растолстел, как я с рыбки!',
-    'Токены утекают, спасайте!',
-  ],
-  stale: [
-    'Вы вернулись! А кэш остыл…',
-    'Пока Вас не было, я задремала…',
-    'Чай остыл, и кэш тоже!',
-    'С возвращением! Есть новость…',
-    'Я ждала-ждала, а кэш не дождался!',
-  ],
-  knead: [
-    'Вы такой молодец!',
-    'Жамк-жамк в Вашу честь!',
-    'Я Вами горжусь!',
-    'Лапки одобряют!',
-    'Мур-мур-мур, как хорошо!',
-  ],
-}
 // How long a note stays, from what there is to read in it. A person reads
 // about 240 words a minute in silence; she allows half that pace, as the eye
 // also goes to her and to the menu, and adds time to notice her at all. A
@@ -239,13 +209,21 @@ async function tour($: EngineInterface): Promise<void> {
   tourCount += 1
 
   const mine = tourCount
+  // Each step in the language she speaks when it comes.
   const steps: { fat: number; note: () => Promise<Note> | Note }[] = [
     { fat: 0, note: () => nextTip($) },
     { fat: 0.35, note: () => nextTip($) },
     { fat: 0.65, note: () => nextTip($) },
-    { fat: 1, note: () => big(260, 26) },
-    { fat: 1, note: () => stale(200, 135 * MINUTE) },
-    { fat: 0, note: () => knead('показ окончен, ня~', ['Это были все мои стадии.', 'Цифры были понарошку.']) },
+    { fat: 1, note: async () => big(await wordsNow($), 260, 26) },
+    { fat: 1, note: async () => stale(await wordsNow($), 200, 135 * MINUTE) },
+    {
+      fat: 0,
+      note: async () => {
+        const w = await wordsNow($)
+
+        return knead(w, w.tourEndTitle, w.tourEndLines)
+      },
+    },
   ]
 
   steps.forEach((step, at) => {
@@ -285,9 +263,13 @@ async function show($: EngineInterface, shown: Note | null): Promise<void> {
     return
   }
 
+  // The note is said in the language she speaks now, unless it already says
+  // which (a note kept from before a reload); her call is picked in it.
+  const said: Lang = shown.lang ?? (await read($, lang))
+  const her = wordsOf(said)
   const calls =
-    SHOUTS[shown.isStats === true ? 'stats' : shown.anim === 'knead' ? 'knead' : shown.mood] ??
-    SHOUTS.daily
+    her.shouts[shown.isStats === true ? 'stats' : shown.anim === 'knead' ? 'knead' : shown.mood] ??
+    her.shouts.daily
   // The more of her trigger the session has eaten, the rounder she is: slim
   // to a third of it, at her roundest a third past it.
   let fat = 0
@@ -305,9 +287,10 @@ async function show($: EngineInterface, shown: Note | null): Promise<void> {
 
   const called: Note = {
     ...shown,
+    lang: said,
     fat,
     // A note may bring a call of its own; the rest get one at random.
-    shout: shown.shout ?? calls[Math.floor(Math.random() * calls.length)] ?? FALLBACK_SHOUT,
+    shout: shown.shout ?? calls[Math.floor(Math.random() * calls.length)] ?? her.fallbackShout,
     shoutId: mine,
   }
 
@@ -372,119 +355,80 @@ const STYLE_KEY = 'style'
 const ART_COLUMNS = 26
 const ART_ROWS = 8
 
-// Her tips, one at a time and in turn, each with an animation of its own.
-const TIPS: { anim: Anim; title: string; lines: string[] }[] = [
-  {
-    anim: 'hearts',
-    title: 'новая задача — новая сессия',
-    lines: ['Закончил кусок → /clear или новая вкладка.', 'Память и вики всё помнят за нас.'],
-  },
-  {
-    anim: 'squish',
-    title: 'сожми длинный разговор',
-    lines: ['Задача длинная → /compact в логической точке.', 'Меньше перечитывать на каждом шаге.'],
-  },
-  {
-    anim: 'sleep',
-    title: 'после перерыва — с чистого листа',
-    lines: ['Пауза больше часа → кэш остывает.', 'Новая сессия дешевле, чем будить старую.'],
-  },
-  {
-    anim: 'paws',
-    title: 'тяжёлое чтение — подагенту',
-    lines: ['Логи, большие файлы, поиск → подагент.', 'Он читает у себя и приносит только вывод.'],
-  },
-  {
-    anim: 'sparks',
-    title: 'рутине — модель попроще',
-    lines: ['Пакеты правок и статей → /model sonnet.', 'Самая умная модель нужна не всегда.'],
-  },
-  {
-    anim: 'kittens',
-    title: 'повторы — своему агенту',
-    lines: ['Одно и то же каждую неделю → свой агент или бот.', 'У него маленький собственный контекст.'],
-  },
-]
+// Her tips, one at a time and in turn, each with an animation of its own;
+// their words are `tips` in i18n.ts, in this order.
+const TIP_ANIMS: Anim[] = ['hearts', 'squish', 'sleep', 'paws', 'sparks', 'kittens']
 // Which tip comes next, kept across sessions.
 const TIP_KEY = 'tipAt'
 
-const tip = (at: number): Note => {
-  const one = TIPS[((at % TIPS.length) + TIPS.length) % TIPS.length] ?? TIPS[0]
+const tip = (w: Words, at: number): Note => {
+  const place = ((at % TIP_ANIMS.length) + TIP_ANIMS.length) % TIP_ANIMS.length
+  const one = w.tips[place] ?? w.tips[0]
 
   return {
     mood: 'daily',
-    anim: one?.anim ?? 'hearts',
-    title: `${NAME} ♡ ${one?.title ?? ''}`,
+    anim: TIP_ANIMS[place] ?? 'hearts',
+    title: `${w.name} ♡ ${one?.title ?? ''}`,
     lines: one?.lines ?? [],
   }
 }
 
 // Neko mimi mode: her thanks for a thing done well, paws up and kneading.
-const knead = (title: string, lines: string[]): Note => ({
+const knead = (w: Words, title: string, lines: string[]): Note => ({
   mood: 'daily',
   anim: 'knead',
-  title: `${NAME} ♡ ${title}`,
+  title: `${w.name} ♡ ${title}`,
   lines,
 })
 
-// The next tip in turn; the place is kept in the store.
+// The next tip in turn, in the language she speaks; the place is kept in the
+// store.
 async function nextTip($: EngineInterface): Promise<Note> {
   const at = Number((await $.store.get(TIP_KEY)) ?? 0) || 0
 
-  await $.store.set(TIP_KEY, (at + 1) % TIPS.length)
+  await $.store.set(TIP_KEY, (at + 1) % TIP_ANIMS.length)
 
-  return tip(at)
+  return tip(await wordsNow($), at)
 }
 
-const big = (k: number, percent: number | undefined): Note => ({
+const big = (w: Words, k: number, percent: number | undefined): Note => ({
   mood: 'big',
   anim: 'alarm',
-  title: `${NAME} ♡ сессия разрослась: ~${k} тыс.${percent === undefined ? '' : ` (${percent}% окна)`}`,
-  lines: [
-    'Каждый шаг Claude перечитывает всё это.',
-    'Новая задача → /clear · та же → «⇣ Сжать»',
-  ],
+  title: `${w.name} ♡ ${w.bigTitle(k, percent)}`,
+  lines: [w.bigReread, w.nextStep],
 })
 
-const stale = (k: number, idleMs: number | undefined): Note => {
+const stale = (w: Words, k: number, idleMs: number | undefined): Note => {
   const minutes = idleMs === undefined ? 0 : Math.floor(idleMs / MINUTE)
-  const pause =
-    idleMs === undefined ? '' : ` (перерыв ${Math.floor(minutes / 60)} ч ${minutes % 60} мин)`
+  const pause = idleMs === undefined ? '' : w.stalePause(Math.floor(minutes / 60), minutes % 60)
 
   return {
     mood: 'stale',
     anim: 'sleep',
-    title: `${NAME} ♡ я уснула, кэш остыл${pause}`,
-    lines: [
-      `~${k} тыс. токенов запишутся заново, это дороже.`,
-      'Новая задача → /clear · та же → «⇣ Сжать»',
-    ],
+    title: `${w.name} ♡ ${w.staleTitle(pause)}`,
+    lines: [w.staleRewrite(k), w.nextStep],
   }
 }
 
 // What she tells the person back from a pause: she compacted the
 // conversation while they were away, and how much smaller it is.
-const woke = (away: Slept): Note => {
+const woke = (w: Words, away: Slept): Note => {
   const before = Math.round(away.before / K)
-  const after = away.after === undefined ? '' : `, стало ~${Math.round(away.after / K)} тыс.`
+  const after = away.after === undefined ? undefined : Math.round(away.after / K)
 
   return {
     mood: 'daily',
     anim: 'squish',
-    tag: 'сжала сама',
-    shout: 'Пока Вас не было, я прибралась!',
-    title: `${NAME} ♡ пока Вас не было, я сжала разговор`,
-    lines: [
-      `Было ~${before} тыс. токенов${after}.`,
-      'Сжала, пока кэш был тёплый, — так дешевле.',
-      'Не сжимать в этой вкладке: /token-chan nocompact',
-    ],
+    tag: w.wokeTag,
+    shout: w.wokeShout,
+    title: `${w.name} ♡ ${w.wokeTitle}`,
+    lines: [w.wokeWas(before, after), w.wokeWarm, w.wokeOff],
   }
 }
 
 // The session's figures and one piece of advice drawn from them. Her mood
 // follows the figures, so a heavy session brings the agent offer with it.
-const stats = (usage: SessionUsage, now: number, limits: Limits, saved: Saved = NO_SAVING): Note => {
+const stats = (w: Words, usage: SessionUsage, now: number, limits: Limits, saved: Saved = NO_SAVING): Note => {
   const BIG_TOKENS = limits.big
   const STALE_TOKENS = limits.stale
   const tokens = usage.context.tokens ?? 0
@@ -500,37 +444,34 @@ const stats = (usage: SessionUsage, now: number, limits: Limits, saved: Saved = 
   // The figures as a table: a name, then what it is in plain words.
   const table: Row[] = [
     [
-      'Контекст',
-      `~${k} тыс. токенов${percent === undefined ? '' : ` (${Math.round(percent)}% окна)`} — Claude перечитывает их на каждом шаге`,
+      w.rows.context,
+      w.contextValue(k, percent === undefined ? undefined : Math.round(percent)),
       tokens >= BIG_TOKENS,
     ],
     [
-      'Сессия',
-      `идёт ${Math.floor(minutes / 60)} ч ${minutes % 60} мин` +
-        (usage.cost === undefined ? '' : ` · потрачено ≈ $${usage.cost.usd.toFixed(2)}`),
+      w.rows.session,
+      w.sessionValue(
+        Math.floor(minutes / 60),
+        minutes % 60,
+        usage.cost === undefined ? undefined : usage.cost.usd.toFixed(2),
+      ),
     ],
   ]
   const warmFor =
     cache?.expiresAt === undefined ? 0 : Math.max(0, Math.floor((cache.expiresAt - now) / MINUTE))
 
   if (cache !== undefined) {
-    table.push([
-      'Кэш',
-      isCold
-        ? 'остыл — следующий шаг запишет всё заново, это дороже'
-        : `тёплый ещё ${warmFor} мин — пока тёплый, шаги дешёвые`,
-      isCold,
-    ])
+    table.push([w.rows.cache, isCold ? w.cacheCold : w.cacheWarm(warmFor), isCold])
   }
 
-  table.push(['Экономия', savedLine(saved)])
+  table.push([w.rows.savings, savedLine(w, saved)])
 
   if (fiveHour !== undefined || sevenDay !== undefined) {
     table.push([
-      'Лимиты',
+      w.rows.limits,
       [
-        fiveHour === undefined ? '' : `за 5 часов выбрано ${Math.round(fiveHour)}%`,
-        sevenDay === undefined ? '' : `за 7 дней ${Math.round(sevenDay)}%`,
+        fiveHour === undefined ? '' : w.limitFiveHours(Math.round(fiveHour)),
+        sevenDay === undefined ? '' : w.limitSevenDays(Math.round(sevenDay)),
       ]
         .filter(word => word !== '')
         .join(' · '),
@@ -540,8 +481,8 @@ const stats = (usage: SessionUsage, now: number, limits: Limits, saved: Saved = 
 
   let mood: Mood = 'daily'
   let anim: Anim = 'sparks'
-  let verdict = 'всё в порядке, так держать'
-  let advice = 'всё хорошо, ничего менять не надо, ня~'
+  let verdict = w.okVerdict
+  let advice = w.okAdvice
   // What the menu's «сделать сейчас» runs; none when all is well.
   let act: Note['act']
   const COMPACT = { command: 'compact', face: '/compact' }
@@ -549,63 +490,51 @@ const stats = (usage: SessionUsage, now: number, limits: Limits, saved: Saved = 
   if (isCold && tokens >= STALE_TOKENS) {
     mood = 'stale'
     anim = 'sleep'
-    verdict = 'кэш остыл, будить дорого'
-    advice = 'сожми разговор: /compact. Если задача новая — лучше /clear'
+    verdict = w.coldVerdict
+    advice = w.compactAdvice
     act = COMPACT
   } else if (tokens >= BIG_TOKENS) {
     mood = 'big'
     anim = 'alarm'
-    verdict = 'сессия разрослась'
-    advice = 'сожми разговор: /compact. Если задача новая — лучше /clear'
+    verdict = w.bigVerdict
+    advice = w.compactAdvice
     act = COMPACT
   } else if ((fiveHour ?? 0) >= 80) {
-    verdict = 'лимит на 5 часов почти выбран'
-    advice = 'перейди на модель попроще: /model sonnet'
+    verdict = w.limitVerdict
+    advice = w.limitAdvice
     act = { command: 'model', args: 'sonnet', face: '/model sonnet' }
   } else if (tokens >= MODEL_NOTE_TOKENS) {
-    verdict = 'сессия уже тяжёлая'
-    advice = 'лучше сжать разговор сейчас: /compact'
+    verdict = w.heavyVerdict
+    advice = w.heavyAdvice
     act = COMPACT
   }
 
   return {
     mood,
     anim,
-    title: `${NAME} ♡ ${verdict}`,
+    title: `${w.name} ♡ ${verdict}`,
     // Off the terminal the lines stand in the table's place, in its order.
-    lines: [...table.map(([name, text]) => `${name}: ${text}`), `Вывод: ${advice}`],
+    lines: [...table.map(([name, text]) => `${name}: ${text}`), `${w.rows.verdict}: ${advice}`],
     // The figures, and under them what she makes of them.
     table:
       act?.command === 'compact'
         ? [
             ...table,
-            ['Вывод', advice],
+            [w.rows.verdict, advice],
             // A compaction drops detail: what matters is saved first.
-            ['', 'сжатие теряет детали: важное сначала попроси записать в файл'],
+            ['', w.compactLoses],
           ]
-        : [...table, ['Вывод', advice]],
+        : [...table, [w.rows.verdict, advice]],
     isStats: true,
     ...(act === undefined ? {} : { act }),
   }
 }
 
 // What her compactions saved, in one row's words: the figure, then after
-// « — » what it is.
-const savedLine = (saved: Saved): string =>
-  saved.count === 0
-    ? 'пока ноль — я ещё не сжимала разговор сама'
-    : `≈ $${saved.usd.toFixed(2)} · ${amount(saved.tokens)} токенов — ${saved.count} ${compactions(saved.count)} Токен-тян, оценка`
-
-const compactions = (count: number): string => {
-  const ten = count % 10
-  const hundred = count % 100
-
-  return ten === 1 && hundred !== 11
-    ? 'сжатие'
-    : ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14)
-      ? 'сжатия'
-      : 'сжатий'
-}
+// « — » what it is. The count's word («сжатие», «сжатия», «сжатий») is
+// i18n.ts's plural.
+const savedLine = (w: Words, saved: Saved): string =>
+  saved.count === 0 ? w.savedNone : w.savedSome(saved.usd.toFixed(2), amount(w, saved.tokens), saved.count)
 
 const plus = (a: Saved, b: Saved): Saved => ({
   usd: a.usd + b.usd,
@@ -639,29 +568,24 @@ const lastDays = (days: Record<string, Saved>, count: number, now: number): Save
 
 // «♡ Сэкономила»: what her compactions saved, by span, and how it is counted;
 // with a chart, it is drawn above the table.
-const savingsNote = (days: Record<string, Saved>, session: Saved, now: number, chart?: Chart): Note => {
+const savingsNote = (w: Words, days: Record<string, Saved>, session: Saved, now: number, chart?: Chart): Note => {
   const all = Object.values(days).reduce(plus, NO_SAVING)
   const table: Row[] = [
-    ['Сессия', savedLine(session)],
-    ['Сегодня', savedLine(lastDays(days, 1, now))],
-    ['7 дней', savedLine(lastDays(days, 7, now))],
-    ['30 дней', savedLine(lastDays(days, 30, now))],
-    ['Всего', savedLine(all)],
-    [
-      'Вывод',
-      all.count === 0
-        ? 'пока не сжимала: сессии были короткие или Вы не отходили'
-        : 'сжимаю, пока Вас нет, — так дешевле',
-    ],
-    ['', 'чего не пришлось перечитать и записать заново, минус цена сжатий'],
-    ['', 'по ценам API, это оценка, не счёт'],
+    [w.rows.session, savedLine(w, session)],
+    [w.rows.today, savedLine(w, lastDays(days, 1, now))],
+    [w.rows.week, savedLine(w, lastDays(days, 7, now))],
+    [w.rows.month, savedLine(w, lastDays(days, 30, now))],
+    [w.rows.total, savedLine(w, all)],
+    [w.rows.verdict, all.count === 0 ? w.savingsNone : w.savingsSome],
+    ['', w.savingsHow],
+    ['', w.savingsPrices],
   ]
 
   return {
     mood: 'daily',
     anim: 'sparks',
-    tag: 'экономия',
-    title: `${NAME} ♡ я сэкономила ≈ $${all.usd.toFixed(2)}`,
+    tag: w.savingsTag,
+    title: `${w.name} ♡ ${w.savingsTitle(all.usd.toFixed(2))}`,
     lines: table.map(([name, text]) => (name === '' ? text : `${name}: ${text}`)),
     table,
     isStats: true,
@@ -704,16 +628,17 @@ const reach = (ledger: Ledger, now: number): number => {
   return Math.max(1, Math.floor((now - (Number.isNaN(first) ? now : first)) / DAY_MS) + 1)
 }
 
-const amount = (tokens: number): string =>
+// Tokens in her language's units: billions, millions or thousands.
+const amount = (w: Words, tokens: number): string =>
   tokens >= K * MILLION
-    ? `${(tokens / (K * MILLION)).toFixed(1)} млрд`
+    ? w.giga((tokens / (K * MILLION)).toFixed(1))
     : tokens >= MILLION
-      ? `${(tokens / MILLION).toFixed(1)} млн`
-      : `${Math.round(tokens / K)} тыс.`
+      ? w.mega((tokens / MILLION).toFixed(1))
+      : w.kilo(Math.round(tokens / K))
 
 // The last `asked` days as one table: what was spent, what of it for nothing
 // (a cold cache written again), and what she makes of it.
-const periodNote = (ledger: Ledger, asked: number, now: number, saved: Record<string, Saved> = {}): Note => {
+const periodNote = (w: Words, ledger: Ledger, asked: number, now: number, saved: Record<string, Saved> = {}): Note => {
   const days = Math.max(1, Math.min(reach(ledger, now), Math.round(asked)))
   const sum = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, usd: 0, rewarms: 0, wasteTokens: 0, wasteUsd: 0 }
 
@@ -734,17 +659,14 @@ const periodNote = (ledger: Ledger, asked: number, now: number, saved: Record<st
 
   const all = sum.input + sum.output + sum.cacheRead + sum.cacheWrite
   const table: Row[] = [
+    [w.rows.tokens, w.tokensValue(amount(w, all), amount(w, sum.cacheRead))],
+    ['', w.tokensSplit(amount(w, sum.cacheWrite), amount(w, sum.input), amount(w, sum.output))],
+    [w.rows.money, w.moneyValue(sum.usd.toFixed(2))],
     [
-      'Токены',
-      `${amount(all)} всего, из них перечитано из кэша ${amount(sum.cacheRead)}`,
-    ],
-    ['', `запись в кэш ${amount(sum.cacheWrite)} · ввод ${amount(sum.input)} · ответы ${amount(sum.output)}`],
-    ['Деньги', `≈ $${sum.usd.toFixed(2)} — по ценам API, оценка, не счёт`],
-    [
-      'Впустую',
+      w.rows.wasted,
       sum.rewarms === 0
-        ? 'кэш ни разу не остывал зря'
-        : `≈ $${sum.wasteUsd.toFixed(2)} · ${amount(sum.wasteTokens)} — ${sum.rewarms} раз будили остывший кэш`,
+        ? w.wastedNone
+        : w.wastedSome(sum.wasteUsd.toFixed(2), amount(w, sum.wasteTokens), sum.rewarms),
       sum.rewarms > 0,
     ],
   ]
@@ -753,22 +675,17 @@ const periodNote = (ledger: Ledger, asked: number, now: number, saved: Record<st
   if (typeof water === 'number' && water > 0) {
     const litres = ((sum.output / K) * water) / K
 
-    table.push(['Вода', `≈ ${litres < 10 ? litres.toFixed(1) : Math.round(litres)} л — на охлаждение, очень грубо`])
+    table.push([w.rows.water, w.waterValue(String(litres < 10 ? litres.toFixed(1) : Math.round(litres)))])
   }
 
-  table.push(['Экономия', savedLine(lastDays(saved, days, now))])
+  table.push([w.rows.savings, savedLine(w, lastDays(saved, days, now))])
 
-  table.push([
-    'Вывод',
-    sum.rewarms === 0
-      ? 'умничка: перерывы не стоили лишнего'
-      : 'перед перерывом дольше часа — /compact или /clear',
-  ])
+  table.push([w.rows.verdict, sum.rewarms === 0 ? w.periodGood : w.periodAdvice])
 
   return {
     mood: 'daily',
     anim: sum.rewarms === 0 ? 'sparks' : 'squish',
-    title: `${NAME} ♡ за ${days} дн.: ≈ $${sum.usd.toFixed(2)}, впустую ≈ $${sum.wasteUsd.toFixed(2)}`,
+    title: `${w.name} ♡ ${w.periodTitle(days, sum.usd.toFixed(2), sum.wasteUsd.toFixed(2))}`,
     lines: table.map(([name, text]) => (name === '' ? text : `${name}: ${text}`)),
     table,
     isStats: true,
@@ -824,16 +741,16 @@ async function showSavings($: EngineInterface, span = CHART_DAYS): Promise<void>
 
     const days = asDays(await $.store.get(SAVED_KEY))
     const now = await $.clock.now()
+    const chart = chartOf(await ledgerIfAny($), days, now, span)
 
-    await show(
-      $,
-      savingsNote(days, await read($, savedSession), now, chartOf(await ledgerIfAny($), days, now, span)),
-    )
+    await show($, savingsNote(await wordsNow($), days, await read($, savedSession), now, chart))
   } catch (error) {
+    const w = await wordsNow($)
+
     await show($, {
       mood: 'daily',
       anim: 'alarm',
-      title: `${NAME} ♡ экономия не посчиталась`,
+      title: `${w.name} ♡ ${w.savingsFailed}`,
       lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
     })
 
@@ -896,11 +813,13 @@ async function priceOf($: EngineInterface, model: string | undefined): Promise<P
 // Statistics of several days: the journals are scanned again (fast when little
 // changed), then the ledger is read. A scan that fails leaves the last ledger.
 async function showPeriod($: EngineInterface, days: number): Promise<void> {
+  const w = await wordsNow($)
+
   await show($, {
     mood: 'daily',
     anim: 'paws',
-    title: `${NAME} ♡ считаю журналы за ${days} дн.…`,
-    lines: ['Читаю журналы сессий на этом ноутбуке.', 'В первый раз это может занять минуту.'],
+    title: `${w.name} ♡ ${w.periodCounting(days)}`,
+    lines: w.periodCountingLines,
     // Already the days' statistic for the menu: «← Назад» leads up from it,
     // and her message before it stays the menu's home.
     isStats: true,
@@ -913,33 +832,38 @@ async function showPeriod($: EngineInterface, days: number): Promise<void> {
     // No python, or no scanner: an older ledger may still answer.
   }
 
+  // After the scan, in the language she speaks then.
+  const after = await wordsNow($)
+
   try {
-    await show($, periodNote(await readLedger($), days, await $.clock.now(), asDays(await $.store.get(SAVED_KEY))))
+    const ledger = await readLedger($)
+
+    await show($, periodNote(after, ledger, days, await $.clock.now(), asDays(await $.store.get(SAVED_KEY))))
   } catch (error) {
     await show($, {
       mood: 'daily',
       anim: 'alarm',
-      title: `${NAME} ♡ журналы не посчитались`,
-      lines: ['Нужен python и файл tools/scan.py в папке мода.', String(error).slice(0, TEXT_COLUMNS)],
+      title: `${after.name} ♡ ${after.periodFailed}`,
+      lines: [after.periodNeeds, String(error).slice(0, TEXT_COLUMNS)],
     })
   }
 }
 
-// The word in the rule above what she says.
-const label = (shown: Note): string =>
+// The word in the rule above what she says, in the note's language.
+const label = (w: Words, shown: Note): string =>
   shown.tag !== undefined
     ? shown.tag
     : shown.period !== undefined
-    ? `статистика за ${shown.period} дн.`
+    ? w.labelDays(shown.period)
     : shown.isStats === true
-    ? 'статистика сессии'
+    ? w.labelSession
     : shown.anim === 'knead'
-      ? 'мур-мур'
+      ? w.labelKnead
       : shown.mood === 'big'
-        ? 'внимание'
+        ? w.labelBig
         : shown.mood === 'stale'
-          ? 'кэш остыл'
-          : 'совет дня'
+          ? w.labelStale
+          : w.labelDaily
 
 const DEMOS: Record<string, Mood> = { big: 'big', stale: 'stale' }
 
@@ -1250,10 +1174,12 @@ async function runQueued($: EngineInterface): Promise<void> {
       await pressCompact($)
     }
   } catch (error) {
+    const w = await wordsNow($)
+
     await show($, {
       mood: 'daily',
       anim: 'alarm',
-      title: `${NAME} ♡ не получилось сжать, набери /compact сам`,
+      title: `${w.name} ♡ ${w.compactFailed}`,
       lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
     })
   }
@@ -1265,10 +1191,16 @@ export const register: Register = on => {
   let isFaulted = false
 
   on('session.start', async ($, e, next) => {
+    // Her language first: the command's line is written in it.
+    const keptLang = await $.store.get(LANG_KEY)
+
+    if (isLang(keptLang)) {
+      await update($, lang, () => keptLang)
+    }
+
     await $.command.register({
       name: 'token-chan',
-      description:
-        'Токен-тян: показать памятку по экономии токенов (stats — статистика сессии; saved — сколько я сэкономила; chart, chart 14 — график: сколько ушло бы без меня и сколько ушло со мной; nocompact, autocompact — не сжимать или снова сжимать разговор самой перед остыванием кэша; hide — спрятать; mini, full — короткая или полная; neko, term — скин; v, h — бегущая строка по строчкам или лентой; big, stale — примеры; nyan — neko mimi mode; fine, blocks — стиль рисунка; photo — проверка картинок)',
+      description: (await wordsNow($)).description,
     })
 
     const keptBig = Number(await $.store.get(BIG_KEY))
@@ -1315,17 +1247,19 @@ export const register: Register = on => {
 
   on('command.run', { command: 'token-chan' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
+    // Her answer is in the language she speaks; a switch answers in the new one.
+    const w = await wordsNow($)
 
     if (arg === 'hide') {
       await show($, null)
 
-      return { text: `${NAME} спряталась (=^-^=)ノ`, isTextDisplayOnly: true }
+      return { text: w.replyHide, isTextDisplayOnly: true }
     }
 
     if (arg === 'saved') {
       await showSavings($)
 
-      return { text: `${NAME}: вот сколько я сэкономила`, isTextDisplayOnly: true }
+      return { text: w.replySaved, isTextDisplayOnly: true }
     }
 
     // `chart` or `chart 14`: «♡ Сэкономила», its chart over that many days.
@@ -1335,7 +1269,7 @@ export const register: Register = on => {
 
       await showSavings($, span)
 
-      return { text: `${NAME}: рисую, сколько я сэкономила за ${span} дн.`, isTextDisplayOnly: true }
+      return { text: w.replyChart(span), isTextDisplayOnly: true }
     }
 
     // Her own compaction before the cache goes cold, for this session.
@@ -1352,17 +1286,36 @@ export const register: Register = on => {
       }
 
       return {
-        text: isOn
-          ? `${NAME}: если Вы уйдёте, сожму разговор сама, пока кэш тёплый (от ${AUTO_COMPACT_TOKENS / K} тыс. токенов, кэш на час)`
-          : `${NAME}: в этой вкладке сама не сжимаю. Вернуть: /token-chan autocompact`,
+        text: isOn ? w.replyAutoOn(AUTO_COMPACT_TOKENS / K) : w.replyAutoOff,
         isTextDisplayOnly: true,
       }
     }
 
     if (arg === 'nyan') {
-      await show($, knead('NEKO MIMI MODE, ня-ня~', ['Жамк-жамк лапками (=^･ω･^=)', 'Это тебе за бережные токены.']))
+      await show($, knead(w, w.nyanTitle, w.nyanLines))
 
-      return { text: `${NAME}: neko mimi mode!`, isTextDisplayOnly: true }
+      return { text: w.replyNyan, isTextDisplayOnly: true }
+    }
+
+    // `lang ru`: the language she speaks, kept across sessions. Without one
+    // she says which she speaks and which there are.
+    if (arg === 'lang' || arg.startsWith('lang ')) {
+      const asked = arg.split(/\s+/)[1]
+
+      if (!isLang(asked)) {
+        return { text: w.replyLangAsk, isTextDisplayOnly: true }
+      }
+
+      await $.store.set(LANG_KEY, asked)
+      await update($, lang, () => asked)
+
+      if ((await read($, note)) === null) {
+        await show($, await nextTip($))
+      } else {
+        await touch($)
+      }
+
+      return { text: wordsOf(asked).replyLangSet, isTextDisplayOnly: true }
     }
 
     // `limit 200` or `limit 200 100`: her triggers, in thousands of tokens.
@@ -1376,7 +1329,7 @@ export const register: Register = on => {
 
       if (!isFit(big) || (stale !== undefined && !isFit(stale))) {
         return {
-          text: `${NAME}: сейчас большая сессия от ${await read($, bigK)} тыс., остывший кэш от ${await read($, staleK)} тыс. Поменять: /token-chan limit 200 100 (тысячи токенов, от ${LIMIT_MIN_K} до ${LIMIT_MAX_K})`,
+          text: w.replyLimitAsk(await read($, bigK), await read($, staleK), LIMIT_MIN_K, LIMIT_MAX_K),
           isTextDisplayOnly: true,
         }
       }
@@ -1384,7 +1337,7 @@ export const register: Register = on => {
       await setLimits($, big, stale ?? (await read($, staleK)))
 
       return {
-        text: `${NAME}: запомнила — большая сессия от ${big} тыс., остывший кэш от ${await read($, staleK)} тыс.`,
+        text: w.replyLimitSet(big, await read($, staleK)),
         isTextDisplayOnly: true,
       }
     }
@@ -1393,7 +1346,7 @@ export const register: Register = on => {
       void tour($)
 
       return {
-        text: `${NAME}: показываю все свои стадии, шесть шагов по 16 секунд. Цифры понарошку`,
+        text: w.replyTour,
         isTextDisplayOnly: true,
       }
     }
@@ -1408,18 +1361,15 @@ export const register: Register = on => {
       await show($, await nextTip($))
 
       return {
-        text:
-          shownFat === undefined
-            ? `${NAME}: снова рисуюсь по настоящему размеру сессии`
-            : `${NAME}: рисуюсь сытой на ${asked}% (понарошку; вернуть: /token-chan fat off)`,
+        text: shownFat === undefined ? w.replyFatOff : w.replyFat(asked),
         isTextDisplayOnly: true,
       }
     }
 
     if (arg === 'agent') {
-      await $.prompt.submit({ text: AGENT_PROMPT })
+      await $.prompt.submit({ text: w.agentPrompt })
 
-      return { text: `${NAME}: прошу Claude найти рутину для агента`, isTextDisplayOnly: true }
+      return { text: w.replyAgent, isTextDisplayOnly: true }
     }
 
     // `days 45`: statistics of that many days, from the journals.
@@ -1436,23 +1386,20 @@ export const register: Register = on => {
         }
 
         return {
-          text:
-            most === 0
-              ? `${NAME}: напиши число дней, например /token-chan days 7`
-              : `${NAME}: напиши число дней от 1 до ${most}, например /token-chan days 45`,
+          text: most === 0 ? w.replyDaysAsk : w.replyDaysAskMost(most),
           isTextDisplayOnly: true,
         }
       }
 
       void showPeriod($, asked)
 
-      return { text: `${NAME}: считаю за ${asked} дн.`, isTextDisplayOnly: true }
+      return { text: w.replyDays(asked), isTextDisplayOnly: true }
     }
 
     if (arg === 'stats') {
-      await show($, stats(await $.session.usage(), await $.clock.now(), await limitsOf($), await read($, savedSession)))
+      await show($, stats(w, await $.session.usage(), await $.clock.now(), await limitsOf($), await read($, savedSession)))
 
-      return { text: `${NAME}: вот статистика сессии`, isTextDisplayOnly: true }
+      return { text: w.replyStats, isTextDisplayOnly: true }
     }
 
     if (isSkin(arg) || arg === 'mini' || arg === 'full') {
@@ -1474,7 +1421,7 @@ export const register: Register = on => {
         await touch($)
       }
 
-      return { text: `${NAME}: готово, теперь я «${arg}»`, isTextDisplayOnly: true }
+      return { text: w.replyWorn(arg), isTextDisplayOnly: true }
     }
 
     if (arg === 'v' || arg === 'h') {
@@ -1488,10 +1435,7 @@ export const register: Register = on => {
       }
 
       return {
-        text:
-          runs === 'v'
-            ? `${NAME}: говорю по строчке, одна за другой`
-            : `${NAME}: говорю бегущей лентой`,
+        text: runs === 'v' ? w.replyTickerV : w.replyTickerH,
         isTextDisplayOnly: true,
       }
     }
@@ -1507,10 +1451,7 @@ export const register: Register = on => {
       }
 
       return {
-        text:
-          arg === 'fine'
-            ? `${NAME}: рисуюсь мелкими точками, по шесть на клетку`
-            : `${NAME}: рисуюсь половинками клеток`,
+        text: arg === 'fine' ? w.replyFine : w.replyBlocks,
         isTextDisplayOnly: true,
       }
     }
@@ -1519,15 +1460,13 @@ export const register: Register = on => {
       await update($, note, () => ({
         mood: 'daily' as const,
         anim: 'hearts' as const,
-        title: `${NAME} ♡ проверка настоящих пикселей`,
-        lines: [
-          'Слева гладкий розовый шарик с глазами → терминал умеет картинки.',
-          'Слева серый текст → не умеет, рисуем клетками.',
-        ],
+        title: `${w.name} ♡ ${w.photoTitle}`,
+        lines: w.photoLines,
         isPhoto: true as const,
+        lang: w.code,
       }))
 
-      return { text: `${NAME}: смотри, что слева от текста`, isTextDisplayOnly: true }
+      return { text: w.replyPhoto, isTextDisplayOnly: true }
     }
 
     const usage = await $.session.usage()
@@ -1535,14 +1474,14 @@ export const register: Register = on => {
     const mood = DEMOS[arg] ?? 'daily'
     const shown =
       mood === 'big'
-        ? big(k, usage.context.percent)
+        ? big(w, k, usage.context.percent)
         : mood === 'stale'
-          ? stale(k, 135 * MINUTE)
+          ? stale(w, k, 135 * MINUTE)
           : await nextTip($)
 
     await show($, shown)
 
-    return { text: `${NAME} здесь, ня~ ♡`, isTextDisplayOnly: true }
+    return { text: w.replyHere, isTextDisplayOnly: true }
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -1559,23 +1498,24 @@ export const register: Register = on => {
       const k = Math.round(tokens / K)
       const cache = usage.promptCache
       const limits = await limitsOf($)
+      const w = await wordsNow($)
       let shown: Note | null = null
       const away = await read($, slept)
 
       if (away !== null) {
         // Back from a pause she spent compacting: that comes first.
         await update($, slept, () => null)
-        shown = woke(away)
+        shown = woke(w, away)
       } else if (cache !== undefined && !cache.isWarm && tokens >= limits.stale) {
         const idleMs =
           cache.expiresAt === undefined
             ? undefined
             : Math.max(0, now - cache.expiresAt) + TTL_MS[cache.ttl]
 
-        shown = stale(Math.round((cache.recacheTokens ?? tokens) / K), idleMs)
+        shown = stale(w, Math.round((cache.recacheTokens ?? tokens) / K), idleMs)
       } else if (tokens >= limits.big && now - (await read($, bigAt)) >= BIG_REPEAT_MS) {
         await update($, bigAt, () => now)
-        shown = big(k, usage.context.percent)
+        shown = big(w, k, usage.context.percent)
       } else {
         const today = new Date(now).toDateString()
 
@@ -1620,7 +1560,9 @@ export const register: Register = on => {
         }
 
         if (ownCompact !== 'away') {
-          await show($, knead('умничка, сэмпай! Жамк-жамк~', ['Разговор сжат, хвост стал короче.', 'Токены сказали спасибо.']))
+          const w = await wordsNow($)
+
+          await show($, knead(w, w.compactedTitle, w.compactedLines))
         }
       }
     } catch {
@@ -1714,6 +1656,11 @@ export const register: Register = on => {
     // Where the person is in the menu: the rule above says the way there, and
     // the map beside the band marks it.
     const here = placeOf(onPage, shown)
+    // The menu speaks the language set now (`w`); her message keeps the one it
+    // was said in (`her`): its call, its rule's word, its offer, its chart.
+    const speaks = await read($, lang)
+    const w = wordsOf(speaks)
+    const her = wordsOf(shown.lang ?? speaks)
     const { Box, Button, Image, Text } = $.ui.resolve(e)
     // Her drawing is the terminal's; elsewhere, and after a fault, words alone.
     const draw = () => {
@@ -1724,7 +1671,7 @@ export const register: Register = on => {
             source={{ rgba: photo(), width: PHOTO_WIDTH, height: PHOTO_HEIGHT }}
             columns={24}
             rows={6}
-            alt="[этот терминал не рисует картинки]"
+            alt={her.photoAlt}
           />
         )
       }
@@ -1783,12 +1730,12 @@ export const register: Register = on => {
     }
     // Her call: a plate that runs in; off the terminal it stands still.
     const call = () => {
-      const tail = shown.shout ?? FALLBACK_SHOUT
+      const tail = shown.shout ?? her.fallbackShout
 
       if (e.surface !== 'terminal' || isFaulted) {
         return (
           <Text bold color={look.ink} backgroundColor={look.main}>
-            {` Семпай! ${tail} `}
+            {` ${her.call} ${tail} `}
           </Text>
         )
       }
@@ -1799,7 +1746,7 @@ export const register: Register = on => {
         <Client
           key={`shout-${shown.shoutId ?? 0}`}
           module="./shout.tsx"
-          props={{ tail, main: look.main, ink: look.ink }}
+          props={{ tail, main: look.main, ink: look.ink, call: her.call, stretched: her.callStretched }}
           width={SHOUT_COLUMNS}
           height={1}
         />
@@ -1813,20 +1760,11 @@ export const register: Register = on => {
     const bigNow = await read($, bigK)
     const staleNow = await read($, staleK)
     const said = isPeriod
-      ? [
-          'За сколько дней показать статистику?',
-          'Свои дни: /token-chan days 45',
-          'Считаю по журналам сессий на этом ноутбуке.',
-        ]
+      ? w.periodPage
       : isSettings
-      ? [
-          'Цифра меняет настройку, я её запоминаю.',
-          `Ворчу «${strictness(bigNow)}»: о размере — от ${bigNow} тыс. токенов.`,
-          'Строго 100 · обычно 150 · мягко 250 тыс.',
-          `Своё число: /token-chan limit ${bigNow} ${staleNow}`,
-        ]
+      ? w.settingsPage(strictness(w, bigNow), bigNow, staleNow)
       : isOffer
-        ? [...shown.lines, 'Хочешь, сделаю агента на модели попроще?']
+        ? [...shown.lines, her.offer]
         : shown.lines
     // Her message: a ticker on the terminal, the most important line first;
     // off the terminal or after a fault the lines stand still.
@@ -1839,7 +1777,7 @@ export const register: Register = on => {
 
       return (
         <Client
-          key={`ticker-${shown.shoutId ?? 0}-${runs}-${isSettings ? `set-${bigNow}` : onPage}`}
+          key={`ticker-${shown.shoutId ?? 0}-${runs}-${isSettings ? `set-${bigNow}` : onPage}-${speaks}`}
           module="./ticker.tsx"
           props={{ lines: said, mode: runs, main: look.main, pale: look.pale }}
           width={TEXT_COLUMNS}
@@ -1858,38 +1796,48 @@ export const register: Register = on => {
     }
 
     const session = async () => {
+      const now = await wordsNow($)
+
       try {
-        await show($, stats(await $.session.usage(), await $.clock.now(), await limitsOf($), await read($, savedSession)))
+        await show($, stats(now, await $.session.usage(), await $.clock.now(), await limitsOf($), await read($, savedSession)))
       } catch (error) {
         // A failure is said aloud, never swallowed: the press must show.
         await show($, {
           mood: 'daily',
           anim: 'alarm',
-          title: `${NAME} ♡ статистика не посчиталась`,
+          title: `${now.name} ♡ ${now.statsFailed}`,
           lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
         })
       }
     }
     const agent = {
       key: 'agent',
-      label: 'Сделать агента для рутины',
-      face: '♡ Агент',
+      label: w.buttons.agent.label,
+      face: w.buttons.agent.face,
       ground: look.main,
       press: async () => {
-        await $.prompt.submit({ text: AGENT_PROMPT })
-        await show($, knead('ура, делаем агента! Жамк~', ['Claude ищет рутину в проекте.', 'Список придёт в чат.']))
+        const now = await wordsNow($)
+
+        await $.prompt.submit({ text: now.agentPrompt })
+        await show($, knead(now, now.agentTitle, now.agentLines))
       },
     }
 
     if (isPeriod) {
       // The statistics' span: this session, or days counted from the journals.
-      menu.push({ key: 'session', label: 'Эта сессия', face: 'Сессия', ground: look.main, press: session })
+      menu.push({
+        key: 'session',
+        label: w.buttons.session.label,
+        face: w.buttons.session.face,
+        ground: look.main,
+        press: session,
+      })
 
       for (const days of [7, 14, 30]) {
         menu.push({
           key: `days-${days}`,
-          label: `За ${days} дней`,
-          face: `${days} дн.`,
+          label: w.daysLabel(days),
+          face: w.daysFace(days),
           ground: look.pale,
           press: () => showPeriod($, days),
         })
@@ -1897,8 +1845,8 @@ export const register: Register = on => {
 
       menu.push({
         key: 'saved',
-        label: 'Сколько я сэкономила',
-        face: '♡ Сэкономила',
+        label: w.buttons.saved.label,
+        face: w.buttons.saved.face,
         ground: look.main,
         press: () => showSavings($),
       })
@@ -1907,8 +1855,8 @@ export const register: Register = on => {
       // or she folded away since), «Назад» closes her.
       menu.push({
         key: 'back',
-        label: 'Назад',
-        face: '← Назад',
+        label: w.buttons.back.label,
+        face: w.buttons.back.face,
         ground: look.pale,
         press: async () => {
           if (shown.isStats !== true) {
@@ -1929,8 +1877,8 @@ export const register: Register = on => {
     } else if (isSettings) {
       menu.push({
         key: 'skin',
-        label: 'Сменить скин',
-        face: `Скин: ${look.name}`,
+        label: w.buttons.skin,
+        face: w.skinFace(w.skins[worn] ?? w.skins.neko),
         ground: look.pale,
         press: async () => {
           const to: Skin =
@@ -1943,8 +1891,8 @@ export const register: Register = on => {
       })
       menu.push({
         key: 'size',
-        label: 'Сменить размер',
-        face: `Вид: ${isMini ? 'мини' : 'полный'}`,
+        label: w.buttons.size,
+        face: w.sizeFace(isMini),
         ground: look.pale,
         press: async () => {
           const to: Size = isMini ? 'full' : 'mini'
@@ -1956,8 +1904,8 @@ export const register: Register = on => {
       })
       menu.push({
         key: 'ticker',
-        label: 'Сменить бегущую строку',
-        face: `Лента: ${runs === 'h' ? '→' : '↓'}`,
+        label: w.buttons.ticker,
+        face: w.tickerFace(runs === 'h' ? '→' : '↓'),
         ground: look.pale,
         press: async () => {
           const to: Ticker = runs === 'h' ? 'v' : 'h'
@@ -1969,8 +1917,8 @@ export const register: Register = on => {
       })
       menu.push({
         key: 'limit',
-        label: 'Сменить порог большой сессии',
-        face: `Ворчу: ${strictness(bigNow)}`,
+        label: w.buttons.limit,
+        face: w.limitFace(strictness(w, bigNow)),
         ground: look.pale,
         press: async () => {
           // The next step up, and round to the first from the last.
@@ -1983,8 +1931,8 @@ export const register: Register = on => {
       })
       menu.push({
         key: 'map',
-        label: 'Показывать карту меню',
-        face: `Карта: ${isMapOn ? 'да' : 'нет'}`,
+        label: w.buttons.map,
+        face: w.mapFace(isMapOn),
         ground: look.pale,
         press: async () => {
           const to = !isMapOn
@@ -1994,10 +1942,25 @@ export const register: Register = on => {
           await touch($)
         },
       })
+      // Her language, in turn: English, Russian, Spanish. What she has said
+      // stays as said; the menu and whatever she says next follow at once.
+      menu.push({
+        key: 'lang',
+        label: w.buttons.lang,
+        face: w.langFace(speaks.toUpperCase()),
+        ground: look.pale,
+        press: async () => {
+          const to: Lang = LANGS[(LANGS.indexOf(speaks) + 1) % LANGS.length] ?? DEFAULT_LANG
+
+          await $.store.set(LANG_KEY, to)
+          await update($, lang, () => to)
+          await touch($)
+        },
+      })
       menu.push({
         key: 'back',
-        label: 'Назад',
-        face: '← Назад',
+        label: w.buttons.back.label,
+        face: w.buttons.back.face,
         ground: look.main,
         press: turn('main'),
       })
@@ -2007,8 +1970,8 @@ export const register: Register = on => {
 
       menu.push({
         key: 'act',
-        label: `Сделать сейчас: ${act.face}`,
-        face: `✓ Сделать сейчас: ${act.face}`,
+        label: w.actLabel(act.face),
+        face: w.actFace(act.face),
         ground: look.main,
         press: async () => {
           try {
@@ -2019,10 +1982,12 @@ export const register: Register = on => {
                 : { command: act.command, args: act.args },
             )
           } catch (error) {
+            const now = await wordsNow($)
+
             await show($, {
               mood: 'daily',
               anim: 'alarm',
-              title: `${NAME} ♡ не получилось, набери ${act.face} сам`,
+              title: `${now.name} ♡ ${now.actFailed(act.face)}`,
               lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
             })
           }
@@ -2030,8 +1995,8 @@ export const register: Register = on => {
       })
       menu.push({
         key: 'later',
-        label: 'Не сейчас',
-        face: '✕ Не сейчас',
+        label: w.buttons.later.label,
+        face: w.buttons.later.face,
         ground: look.pale,
         // «Not now» is heard: she waits her full pause before the next word.
         press: async () => {
@@ -2043,33 +2008,51 @@ export const register: Register = on => {
       })
       menu.push(agent)
       // Up one step, to the choice of the statistics, as on every page below.
-      menu.push({ key: 'back', label: 'Назад', face: '← Назад', ground: look.pale, press: turn('period') })
+      menu.push({
+        key: 'back',
+        label: w.buttons.back.label,
+        face: w.buttons.back.face,
+        ground: look.pale,
+        press: turn('period'),
+      })
     } else if (isStats) {
       // A statistic with nothing to advise: back up, or away.
-      menu.push({ key: 'back', label: 'Назад', face: '← Назад', ground: look.pale, press: turn('period') })
-      menu.push({ key: 'hide', label: 'Скрыть', face: '✕ Скрыть', ground: look.pale, press: () => show($, null) })
+      menu.push({
+        key: 'back',
+        label: w.buttons.back.label,
+        face: w.buttons.back.face,
+        ground: look.pale,
+        press: turn('period'),
+      })
+      menu.push({
+        key: 'hide',
+        label: w.buttons.hide.label,
+        face: w.buttons.hide.face,
+        ground: look.pale,
+        press: () => show($, null),
+      })
     } else {
       // On every message of hers the same three come first, so their digits
       // never move: 1 statistics, 2 settings, 3 hide. What the message itself
       // offers follows them.
       menu.push({
         key: 'stats',
-        label: 'Статистика',
-        face: '≡ Статистика →',
+        label: w.buttons.stats.label,
+        face: w.buttons.stats.face,
         ground: look.pale,
         press: turn('period'),
       })
       menu.push({
         key: 'settings',
-        label: 'Настройки',
-        face: '⚙ Настройки →',
+        label: w.buttons.settings.label,
+        face: w.buttons.settings.face,
         ground: look.pale,
         press: turn('settings'),
       })
       menu.push({
         key: 'hide',
-        label: 'Скрыть',
-        face: '✕ Скрыть',
+        label: w.buttons.hide.label,
+        face: w.buttons.hide.face,
         ground: look.pale,
         press: () => show($, null),
       })
@@ -2079,33 +2062,35 @@ export const register: Register = on => {
       if (shown.mood === 'big' || shown.mood === 'stale') {
         menu.push({
           key: 'compact',
-          label: 'Сжать разговор',
-          face: '⇣ Сжать',
+          label: w.buttons.compact.label,
+          face: w.buttons.compact.face,
           ground: look.main,
           press: async () => {
+            const now = await wordsNow($)
+
             try {
               await show($, {
                 mood: 'daily',
                 anim: 'squish',
-                tag: 'сжимаю',
-                title: `${NAME} ♡ сжимаю разговор…`,
-                lines: ['Сводка пишется, это может занять минуту.'],
+                tag: now.compactingTag,
+                title: `${now.name} ♡ ${now.compactingTitle}`,
+                lines: [now.compactingLine],
               })
 
               if ((await compactNow($)) === 'queued') {
                 await show($, {
                   mood: 'daily',
                   anim: 'paws',
-                  tag: 'сожму после ответа',
-                  title: `${NAME} ♡ сожму, как только Claude допишет ответ`,
-                  lines: ['Сжимать можно только между ответами.'],
+                  tag: now.queuedTag,
+                  title: `${now.name} ♡ ${now.queuedTitle}`,
+                  lines: [now.queuedLine],
                 })
               }
             } catch (error) {
               await show($, {
                 mood: 'daily',
                 anim: 'alarm',
-                title: `${NAME} ♡ не получилось сжать, набери /compact сам`,
+                title: `${now.name} ♡ ${now.compactFailed}`,
                 lines: [String(error).slice(0, TEXT_COLUMNS * 2)],
               })
             }
@@ -2120,8 +2105,8 @@ export const register: Register = on => {
       if (!isOffer) {
         menu.push({
           key: 'tip',
-          label: 'Следующий совет',
-          face: 'Совет →',
+          label: w.buttons.tip.label,
+          face: w.buttons.tip.face,
           ground: look.pale,
           press: async () => {
             await show($, await nextTip($))
@@ -2134,8 +2119,8 @@ export const register: Register = on => {
       if (shown.mood === 'big') {
         menu.push({
           key: 'mute',
-          label: 'Сессия нужна длинная, не напоминать',
-          face: 'Так надо, молчи',
+          label: w.buttons.mute.label,
+          face: w.buttons.mute.face,
           ground: look.pale,
           press: async () => {
             const pressedAt = await $.clock.now()
@@ -2147,7 +2132,8 @@ export const register: Register = on => {
       }
     }
 
-    const head = `── ♡ ${crumbsOf(here, shown) ?? label(shown)} `
+    // The way there in the menu's language; on her message, its own word.
+    const head = `── ♡ ${crumbsOf(here, shown, speaks) ?? label(her, shown)} `
     const keys = (
       <Box flexDirection="row">
         {menu.map((one, at) => (
@@ -2164,9 +2150,7 @@ export const register: Register = on => {
     )
     const hint = (
       <Text dimColor color={look.pale}>
-        {shown.hidesIn === undefined
-          ? `↑ цифры 1–${menu.length} при пустой строке ввода`
-          : `сворачиваюсь через ${shown.hidesIn}…`}
+        {shown.hidesIn === undefined ? w.hint(menu.length) : w.hidesIn(shown.hidesIn)}
       </Text>
     )
 
@@ -2188,7 +2172,7 @@ export const register: Register = on => {
 
       const isMarked = row[2] === true
       const [value, ...meaning] = (row[1] ?? '').split(' — ')
-      const isConclusion = row[0] === 'Вывод'
+      const isConclusion = isVerdict(row[0])
       const at = drawn
       // The mark blinks on the terminal; elsewhere it stands.
       const mark = () => {
@@ -2227,8 +2211,9 @@ export const register: Register = on => {
         </Box>
       )
     }
-    // The conclusion is the row named «Вывод» and whatever follows it.
-    const concludedAt = rows.findIndex(row => row[0] === 'Вывод')
+    // The conclusion is the row named «Вывод» (in any of her languages) and
+    // whatever follows it.
+    const concludedAt = rows.findIndex(row => isVerdict(row[0]))
     const figures = concludedAt < 0 ? rows : rows.slice(0, concludedAt)
     const concluded = concludedAt < 0 ? [] : rows.slice(concludedAt)
     // «♡ Сэкономила»'s chart, above its table. Braille dots are plain text, so
@@ -2249,6 +2234,7 @@ export const register: Register = on => {
               axis: look.main,
               text: look.pale,
             },
+            her.code,
           )
     const chartRows = plotted.map((cells, at) => (
       <Text key={`chart-${at}`} mono wrap="truncate-end">
@@ -2265,7 +2251,7 @@ export const register: Register = on => {
     // where the window has room for it beside everything else: never cut.
     const menuColumns = menu.reduce((sum, one) => sum + one.face.length + 3, 0)
     const bandColumns = 3 + ART_COLUMNS + 2 + Math.max(wide, menuColumns, SHOUT_COLUMNS, shown.title.length)
-    const mapRows = mapOf(here)
+    const mapRows = mapOf(here, speaks)
     const isMapped =
       isMapOn &&
       here !== 'home' &&

@@ -1,10 +1,12 @@
-import type { Chart } from '../types'
+import type { Chart, Lang } from '../types'
+import { DEFAULT_LANG, wordsOf } from './i18n'
 
 // The «♡ Сэкономила» chart: what would have been spent without her and what
 // was spent, as running totals by day, drawn in braille. A cell of the
 // U+2800 block holds 2 × 4 dots, so 59 × 8 cells give 118 × 32 dots: fine
 // enough for a line, and plain text, so every surface that draws text draws
-// it. Nothing here reaches the engine: figures come in, rows of text go out.
+// it. Nothing here reaches the engine: figures and a language come in, rows
+// of text go out.
 
 // A run of text in one colour; `dim` draws it in the quiet voice.
 export type Segment = { text: string; color: string; dim?: true }
@@ -232,12 +234,13 @@ const widthOf = (row: readonly Segment[]): number => row.reduce((sum, one) => su
 // the first and last dates under it, and the legend, which also says what
 // the gap comes to. One quiet line in its place when there is nothing to
 // draw, or when the spending could not be read.
-export function drawChart(chart: Chart, area: Area, palette: Palette): Segment[][] {
+export function drawChart(chart: Chart, area: Area, palette: Palette, lang: Lang = DEFAULT_LANG): Segment[][] {
+  const words = wordsOf(lang).chart
   const quiet = (text: string): Segment[][] => [[{ text, color: palette.text, dim: true }]]
   const count = Math.min(chart.days.length, chart.spent.length, chart.saved.length)
 
   if (chart.isSpentMissing === true) {
-    return quiet('график: траты не посчитались — нужен python и tools/scan.py')
+    return quiet(words.missing)
   }
 
   const spentDaily = chart.spent.slice(0, count)
@@ -247,7 +250,7 @@ export function drawChart(chart: Chart, area: Area, palette: Palette): Segment[]
   const peak = Math.max(0, ...spent, ...without)
 
   if (count === 0 || !(peak > 0)) {
-    return quiet(`пока нечего рисовать: ни трат, ни экономии${count > 0 ? ` за ${count} дн.` : ''}`)
+    return quiet(words.empty(count))
   }
 
   const highest = money(peak)
@@ -266,7 +269,7 @@ export function drawChart(chart: Chart, area: Area, palette: Palette): Segment[]
   // Under the plot: its first and last day, and between them what it counts.
   const first = dayLabel(chart.days[0])
   const end = count > 1 ? dayLabel(chart.days[count - 1]) : ''
-  const counted = `нарастающим итогом за ${count} дн.`
+  const counted = words.counted(count)
   const free = room - first.length - end.length
   const left = Math.floor((free - counted.length) / 2)
   const dates =
@@ -284,15 +287,15 @@ export function drawChart(chart: Chart, area: Area, palette: Palette): Segment[]
   const keys: Segment[][] = [
     [
       { text: `${LINE_MARK} `, color: palette.without },
-      { text: `без Токен-тян ≈ ${money(withoutTotal)}`, color: palette.text },
+      { text: words.without(money(withoutTotal)), color: palette.text },
     ],
     [
       { text: `${LINE_MARK} `, color: palette.spent },
-      { text: `с Токен-тян ≈ ${money(spentTotal)}`, color: palette.text },
+      { text: words.with(money(spentTotal)), color: palette.text },
     ],
     [
       { text: `${GAP_MARK} `, color: palette.gap, dim: true },
-      { text: `сэкономила ≈ ${money(savedTotal)}`, color: palette.text },
+      { text: words.saved(money(savedTotal)), color: palette.text },
     ],
   ]
   const joined = (parts: Segment[][], indent: number): Segment[] => [

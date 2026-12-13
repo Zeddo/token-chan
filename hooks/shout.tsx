@@ -5,14 +5,15 @@ import type { ClientModule } from 'claude-code'
 // back to «Семпай!», and the rest of her greeting is typed out after it.
 
 // `main` and `ink` are the skin's plate and its letters; pink when absent.
-type Props = { tail: string; main?: string; ink?: string }
+// `call` and `stretched` are the call in her language; English when absent.
+type Props = { tail: string; main?: string; ink?: string; call?: string; stretched?: string }
 type State = { tick: number }
 
 const FRAME_MS = 60
 // The line's width in cells; register.tsx seats the Client at this size.
 const WIDTH = 48
-const SHOUT = ' С-е-е-е-е-м-п-а-а-а-а-й! '
-const CALL = 'Семпай!'
+const SHOUT = ' S-e-e-e-e-n-p-a-a-a-a-i! '
+const CALL = 'Senpai!'
 // Cells the shout moves each frame, and frames it then stands still.
 const RUN_STEP = 3
 const RUN_TICKS = Math.ceil(WIDTH / RUN_STEP)
@@ -27,6 +28,8 @@ const Shout: ClientModule<Props, State> = (props, surface) => {
   const tail = props.tail ?? ''
   const plate = props.main ?? PINK
   const ink = props.ink ?? INK
+  const call = props.call ?? CALL
+  const shout = props.stretched ?? SHOUT
   const typedFrom = RUN_TICKS + HOLD_TICKS
   const lastTick = typedFrom + Math.ceil(tail.length / TYPE_STEP)
 
@@ -57,7 +60,7 @@ const Shout: ClientModule<Props, State> = (props, surface) => {
       <Text>
         <Text>{' '.repeat(left)}</Text>
         <Text bold color={ink} backgroundColor={plate}>
-          {SHOUT.slice(0, WIDTH - left)}
+          {shout.slice(0, WIDTH - left)}
         </Text>
       </Text>
     )
@@ -67,7 +70,7 @@ const Shout: ClientModule<Props, State> = (props, surface) => {
 
   return (
     <Text bold color={ink} backgroundColor={plate}>
-      {typed === '' ? ` ${CALL} ` : ` ${CALL} ${typed} `}
+      {typed === '' ? ` ${call} ` : ` ${call} ${typed} `}
     </Text>
   )
 }

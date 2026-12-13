@@ -1,10 +1,11 @@
-import type { Note, Page, Place } from '../types'
+import type { Lang, Note, Page, Place } from '../types'
+import { DEFAULT_LANG, wordsOf } from './i18n'
 
 // The menu's map: drawn to the right of her band while the person walks the
 // menu, it shows every page as a branch of one tree, marks where they are with
 // «◀», lights the way there in her colour and leaves the rest quiet. Plain
 // text, so every surface that draws text draws it. Nothing here reaches the
-// engine: a place comes in, rows of text go out.
+// engine: a place and a language come in, rows of text go out.
 
 // Blank cells between the band and the map.
 export const MAP_GAP = 3
@@ -16,20 +17,26 @@ export type Mapped = { text: string; tone: Tone }
 
 type Branch = { text: string; place?: Place; isLine?: true }
 
-const TREE: Branch[][] = [
-  [{ text: '♡ меню', place: 'home' }],
-  [{ text: '├ ', isLine: true }, { text: '≡ Статистика', place: 'stats' }],
-  [
-    { text: '│ ├ ', isLine: true },
-    { text: 'Сессия', place: 'session' },
-    { text: ' · ', isLine: true },
-    { text: '7 · 14 · 30 дн.', place: 'days' },
-  ],
-  [{ text: '│ └ ', isLine: true }, { text: '♡ Сэкономила', place: 'saved' }],
-  [{ text: '├ ', isLine: true }, { text: '⚙ Настройки', place: 'settings' }],
-  [{ text: '│ └ ', isLine: true }, { text: 'скин · вид · лента · ворчу · карта' }],
-  [{ text: '└ ', isLine: true }, { text: 'совет · сжать · агент · скрыть' }],
-]
+// The tree in a language's words; the settings end in the language's own row.
+const treeOf = (lang: Lang): Branch[][] => {
+  const { map } = wordsOf(lang)
+
+  return [
+    [{ text: map.root, place: 'home' }],
+    [{ text: '├ ', isLine: true }, { text: map.stats, place: 'stats' }],
+    [
+      { text: '│ ├ ', isLine: true },
+      { text: map.session, place: 'session' },
+      { text: ' · ', isLine: true },
+      { text: map.days, place: 'days' },
+    ],
+    [{ text: '│ └ ', isLine: true }, { text: map.saved, place: 'saved' }],
+    [{ text: '├ ', isLine: true }, { text: map.settings, place: 'settings' }],
+    [{ text: '│ ├ ', isLine: true }, { text: map.settingsList }],
+    [{ text: '│ └ ', isLine: true }, { text: map.language }],
+    [{ text: '└ ', isLine: true }, { text: map.actions }],
+  ]
+}
 
 // The pages above each page: the way the map lights up to it.
 const WAY: Record<Place, readonly Place[]> = {
@@ -57,8 +64,8 @@ export const placeOf = (page: Page, shown: Pick<Note, 'isStats' | 'period' | 'ch
             : 'session'
 
 // The map's rows for a place, each as its runs and their tones.
-export const mapOf = (here: Place): Mapped[][] =>
-  TREE.map(row => {
+export const mapOf = (here: Place, lang: Lang = DEFAULT_LANG): Mapped[][] =>
+  treeOf(lang).map(row => {
     const drawn = row.map(
       (one): Mapped => ({
         text: one.text,
@@ -82,13 +89,17 @@ export const widthOf = (rows: readonly Mapped[][]): number =>
 
 // The words in the rule above her message: the way to where the person is, or
 // none on her message itself, which keeps its own word.
-export const crumbsOf = (here: Place, shown: Pick<Note, 'period'>): string | undefined =>
-  here === 'home'
+export const crumbsOf = (here: Place, shown: Pick<Note, 'period'>, lang: Lang = DEFAULT_LANG): string | undefined => {
+  const w = wordsOf(lang)
+  const { crumbs } = w
+
+  return here === 'home'
     ? undefined
     : here === 'settings'
-      ? 'меню › настройки'
+      ? `${crumbs.menu} › ${crumbs.settings}`
       : here === 'stats'
-        ? 'меню › статистика: за сколько?'
-        : `меню › статистика › ${
-            here === 'saved' ? 'сэкономила' : here === 'days' ? `${shown.period ?? ''} дн.` : 'сессия'
+        ? `${crumbs.menu} › ${crumbs.stats}: ${crumbs.ask}`
+        : `${crumbs.menu} › ${crumbs.stats} › ${
+            here === 'saved' ? crumbs.saved : here === 'days' ? w.days(shown.period) : crumbs.session
           }`
+}

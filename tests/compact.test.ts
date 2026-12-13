@@ -34,7 +34,8 @@ function engine(on: On, clock: Clock): World {
     notes: [],
   }
 
-  mock.store(on)
+  // She speaks Russian here, as these tests were written in it.
+  mock.store(on, { lang: 'ru' })
   on('command.register', () => ({ value: { command: 'token-chan' } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.info', () => ({ value: { state: { status: w.status } } }) as never)
@@ -217,6 +218,8 @@ test('her heavy-session warning carries the «⇣ Сжать» button, on both s
         } as never)
       : next(e),
   )
+  // The session loads her language from the store.
+  await start($ as never)
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({
@@ -247,6 +250,8 @@ test('the statistics page carries «♡ Сэкономила», on both surfaces
           } as never)
         : next(e),
   )
+  // The session loads her language from the store.
+  await start($ as never)
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({
