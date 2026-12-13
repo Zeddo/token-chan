@@ -5,7 +5,8 @@ import { DEFAULT_LANG, wordsOf, type Words } from './i18n'
 // it. Its branches open one at a time, as an accordion: only the branch the
 // cursor is in stands open, the others are folded. A leaf is a setting that
 // steps in place, a page of statistics, or an act. A new page is one leaf
-// here, its words in i18n.ts and what it shows in register.tsx. Nothing here
+// here, its words in i18n.ts, what it shows in pages.ts and its press in
+// register.tsx. Nothing here
 // reaches the engine: a cursor comes in; rows, moves and the way's words go out.
 
 export type Node = { id: string; kids?: readonly Node[] }
@@ -14,7 +15,16 @@ export type Node = { id: string; kids?: readonly Node[] }
 export const MENU: readonly Node[] = [
   {
     id: 'stats',
-    kids: [{ id: 'session' }, { id: 'days-7' }, { id: 'days-14' }, { id: 'days-30' }, { id: 'saved' }],
+    kids: [
+      { id: 'session' },
+      { id: 'days-7' },
+      { id: 'days-14' },
+      { id: 'days-30' },
+      { id: 'saved' },
+      { id: 'tools' },
+      { id: 'skills' },
+      { id: 'sessions' },
+    ],
   },
   {
     id: 'settings',
@@ -137,17 +147,20 @@ export const rowsOf = (cursor: string, budget: number): Row[] => {
   return [...rows.slice(0, first), ...shown, ...rows.slice(first + siblings)]
 }
 
-// The leaf a statistic is the page of: «♡ Saved» carries a chart, the days'
-// statistic a span (any span: `/token-chan days 45` too), the session's
-// neither. None for a message of hers that is not a statistic.
-export const pageOf = (shown: Pick<Note, 'isStats' | 'period' | 'chart'>): string | undefined =>
+// The leaf a statistic is the page of: the tools', skills' and sessions'
+// pages say which they are, «♡ Saved» carries a chart, the days' statistic a
+// span (any span: `/token-chan days 45` too), the session's none of these.
+// None for a message of hers that is not a statistic.
+export const pageOf = (shown: Pick<Note, 'isStats' | 'period' | 'chart' | 'view'>): string | undefined =>
   shown.isStats !== true
     ? undefined
-    : shown.chart !== undefined
-      ? 'saved'
-      : shown.period !== undefined
-        ? `days-${shown.period}`
-        : 'session'
+    : shown.view !== undefined
+      ? shown.view
+      : shown.chart !== undefined
+        ? 'saved'
+        : shown.period !== undefined
+          ? `days-${shown.period}`
+          : 'session'
 
 // One step of the way in words: a branch, or a page of statistics.
 const crumbOf = (id: string, w: Words): string => {
@@ -163,7 +176,9 @@ const crumbOf = (id: string, w: Words): string => {
           ? w.crumbs.saved
           : id === 'session'
             ? w.crumbs.session
-            : id
+            : id === 'tools' || id === 'skills' || id === 'sessions'
+              ? w.crumbs[id]
+              : id
 }
 
 // The words of the line above the map or a page: the menu, then each step

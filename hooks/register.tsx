@@ -8,7 +8,7 @@ import type {
   TurnUsage,
 } from 'claude-code'
 
-import type { Anim, Chart, Lang, Mood, Note, Saved, Size, Skin, Slept, Style, Ticker } from '../types'
+import type { Anim, Chart, Lang, Mood, Note, Saved, Size, Skin, Slept, Style, Ticker, View } from '../types'
 import { asChart, drawChart } from './chart'
 import { DEFAULT_LANG, LANGS, isLang, isVerdict, wordsOf, type Words } from './i18n'
 import {
@@ -26,6 +26,7 @@ import {
   type Move,
   type Row as MapRow,
 } from './map'
+import { DAY_MS, VIEW_DAYS, amount, dayOf, isView, reach, viewNote, type Ledger } from './pages'
 import { canvasOf, stretchOf, styleFor, terminalOf, type Terminal } from './terminal'
 import { cellOf, cellsOf, fitCells, padEndCells } from './width'
 
@@ -767,49 +768,6 @@ const savingsNote = (w: Words, days: Record<string, Saved>, session: Saved, now:
   }
 }
 
-// The journals' ledger, as tools/scan.py writes it to data/ledger.json: sums
-// by calendar day. Every field is read with a fallback.
-type LedgerDay = {
-  input?: number
-  output?: number
-  cacheRead?: number
-  cacheWrite?: number
-  usd?: number
-  rewarms?: number
-  wasteTokens?: number
-  wasteUsd?: number
-}
-type Ledger = {
-  firstDay?: string
-  days?: Record<string, LedgerDay>
-  water?: { mlPer1kOutputTokens?: number | null }
-}
-
-const DAY_MS = 24 * 60 * MINUTE
-const MILLION = 1000 * K
-
-const dayOf = (at: number): string => {
-  const date = new Date(at)
-  const two = (value: number): string => String(value).padStart(2, '0')
-
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
-}
-
-// How many days back the journals reach, today included; at least one.
-const reach = (ledger: Ledger, now: number): number => {
-  const first = Date.parse(`${ledger.firstDay ?? dayOf(now)}T00:00:00`)
-
-  return Math.max(1, Math.floor((now - (Number.isNaN(first) ? now : first)) / DAY_MS) + 1)
-}
-
-// Tokens in her language's units: billions, millions or thousands.
-const amount = (w: Words, tokens: number): string =>
-  tokens >= K * MILLION
-    ? w.giga((tokens / (K * MILLION)).toFixed(1))
-    : tokens >= MILLION
-      ? w.mega((tokens / MILLION).toFixed(1))
-      : w.kilo(Math.round(tokens / K))
-
 // The last `asked` days as one table: what was spent, what of it for nothing
 // (a cold cache written again), and what she makes of it.
 const periodNote = (w: Words, ledger: Ledger, asked: number, now: number, saved: Record<string, Saved> = {}): Note => {
@@ -1015,6 +973,46 @@ async function showPeriod($: EngineInterface, days: number): Promise<void> {
     const ledger = await readLedger($)
 
     await show($, periodNote(after, ledger, days, await $.clock.now(), asDays(await $.store.get(SAVED_KEY))))
+  } catch (error) {
+    await show($, {
+      mood: 'daily',
+      anim: 'alarm',
+      title: `${after.name} ♡ ${after.periodFailed}`,
+      lines: [after.periodNeeds, fitCells(String(error), TEXT_COLUMNS)],
+    })
+  }
+}
+
+// One of the journals' pages beside the days' money («Инструменты»,
+// «Навыки», «Все сессии»), over the last `days` days: counted as the days'
+// statistics are, the journals scanned again first (fast when little
+// changed). A scan that fails leaves the last ledger; a ledger from before
+// these pages makes a page that says there is nothing yet.
+async function showView($: EngineInterface, view: View, days: number): Promise<void> {
+  const w = await wordsNow($)
+
+  await show($, {
+    mood: 'daily',
+    anim: 'paws',
+    title: `${w.name} ♡ ${w.periodCounting(days)}`,
+    lines: w.periodCountingLines,
+    // Already the page for the menu: «← Назад» leads back to its node.
+    isStats: true,
+    period: days,
+    view,
+  })
+
+  try {
+    await $.process.run(['python', `${$.plugin.root}/tools/scan.py`])
+  } catch {
+    // No python, or no scanner: an older ledger may still answer.
+  }
+
+  // After the scan, in the language she speaks then.
+  const after = await wordsNow($)
+
+  try {
+    await show($, viewNote(view, after, await readLedger($), days, await $.clock.now()))
   } catch (error) {
     await show($, {
       mood: 'daily',
@@ -1954,6 +1952,8 @@ async function pressNode($: EngineInterface, id: string): Promise<void> {
     await showSession($)
   } else if (id === 'saved') {
     await showSavings($)
+  } else if (isView(id)) {
+    await showView($, id, VIEW_DAYS)
   } else if (id === 'hide') {
     await show($, null)
   }
@@ -2217,6 +2217,19 @@ export const register: Register = on => {
       void showPeriod($, asked)
 
       return { text: w.replyDays(asked), isTextDisplayOnly: true }
+    }
+
+    // `tools`, `skills`, `sessions`, and `tools 7`: the journals' pages,
+    // over 30 days or the days asked.
+    const [word, number] = arg.split(/\s+/)
+
+    if (isView(word)) {
+      const asked = Math.round(Number(number))
+      const days = asked >= 1 ? asked : VIEW_DAYS
+
+      void showView($, word, days)
+
+      return { text: w.replyDays(days), isTextDisplayOnly: true }
     }
 
     if (arg === 'stats') {
@@ -2786,6 +2799,9 @@ export const register: Register = on => {
         settings: w.map.settings,
         session: w.buttons.session.face,
         saved: w.buttons.saved.face,
+        tools: w.buttons.tools.face,
+        skills: w.buttons.skills.face,
+        sessions: w.buttons.sessions.face,
         hide: w.buttons.hide.face,
         skin: w.skinFace(w.skins[worn] ?? w.skins.neko),
         size: w.sizeFace(isMini),
@@ -3113,7 +3129,13 @@ export const register: Register = on => {
         ))}
       </Box>
     )
-    const hinted = shown.hidesIn === undefined ? w.hint(menu.length) : w.hidesIn(shown.hidesIn)
+    // On a page of statistics in the terminal, Esc and ← lead back too.
+    const hinted =
+      shown.hidesIn !== undefined
+        ? w.hidesIn(shown.hidesIn)
+        : isStats && e.surface === 'terminal'
+          ? w.hintBack(menu.length)
+          : w.hint(menu.length)
     const hint = (
       <Text dimColor color={look.pale}>
         {hinted}
@@ -3125,9 +3147,10 @@ export const register: Register = on => {
     const rows = isStats ? (shown.table ?? []) : []
     const isOpen = rows.length > 0
     const wide = isOpen ? STATS_COLUMNS : TEXT_COLUMNS
-    // The names' column: nine cells, or as wide as this table's widest name
-    // where a language's names are longer (Japanese «キャッシュ» takes ten).
-    const nameColumns = Math.max(NAME_COLUMNS, ...rows.map(row => cellsOf(row[0] ?? '')))
+    // The names' column: nine cells, or the widest name and a space where a
+    // language's names are longer (Japanese «キャッシュ» takes ten, Russian
+    // «Помощники» nine), so that no name touches the «│» after it.
+    const nameColumns = Math.max(NAME_COLUMNS, ...rows.map(row => cellsOf(row[0] ?? '') + 1))
     const part = () => (
       <Text dimColor color={look.main}>
         {'┄'.repeat(wide)}
@@ -3135,6 +3158,9 @@ export const register: Register = on => {
     )
     // A row: a mark that blinks red where it is worth a look, the name, the
     // figure in bold, and after it in a quiet voice what the figure means.
+    // A table's figures stand in columns: every surface draws them in its
+    // monospaced face, and the columns' heads, its first row, quietly.
+    const isTable = shown.isTable === true
     let drawn = 0
     const figure = (row: Row) => {
       drawn += 1
@@ -3143,11 +3169,12 @@ export const register: Register = on => {
       const [value, ...meaning] = (row[1] ?? '').split(' — ')
       const isConclusion = isVerdict(row[0])
       const at = drawn
+      const isHead = isTable && at === 1
       // The mark blinks on the terminal; elsewhere it stands.
       const mark = () => {
         if (!isMarked || e.surface !== 'terminal' || isFaulted) {
           return (
-            <Text bold color={RED}>
+            <Text bold color={RED} mono={isTable}>
               {isMarked ? '!' : ' '}
             </Text>
           )
@@ -3163,17 +3190,22 @@ export const register: Register = on => {
       return (
         <Box key={`row-${drawn}`} flexDirection="row">
           {mark()}
-          <Text bold color={isMarked ? RED : look.main}>
+          <Text bold={!isHead} dimColor={isHead} mono={isTable} color={isMarked ? RED : look.main}>
             {` ${padEndCells(row[0] ?? '', nameColumns)}`}
           </Text>
-          <Text dimColor color={look.main}>
+          <Text dimColor mono={isTable} color={look.main}>
             {'│ '}
           </Text>
-          <Text bold color={isMarked ? RED : isConclusion ? look.main : look.pale}>
+          <Text
+            bold={!isHead}
+            dimColor={isHead}
+            mono={isTable}
+            color={isMarked ? RED : isConclusion ? look.main : look.pale}
+          >
             {value ?? ''}
           </Text>
           {meaning.length > 0 && (
-            <Text dimColor color={look.pale}>
+            <Text dimColor mono={isTable} color={look.pale}>
               {` — ${meaning.join(' — ')}`}
             </Text>
           )}

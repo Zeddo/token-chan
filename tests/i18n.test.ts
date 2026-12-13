@@ -429,6 +429,8 @@ const facesOf = (w: (typeof WORDS)['en'], row: MapRow): string[] => {
         ? [w.buttons.session.face]
         : row.id === 'saved'
           ? [w.buttons.saved.face]
+          : row.id === 'tools' || row.id === 'skills' || row.id === 'sessions'
+            ? [w.buttons[row.id].face]
           : row.id === 'hide'
             ? [w.buttons.hide.face]
             : row.id === 'skin'

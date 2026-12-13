@@ -31,6 +31,11 @@ export type Note = {
   act?: { command: string; args?: string; face: string }
   // Set on statistics of several days, counted from the journals: how many.
   period?: number
+  // Which page of the journals' statistics it is, where it is not the days'
+  // money: the tools', the skills' or the sessions'. Absent from older notes.
+  view?: View
+  // The figures stand in columns: drawn in the monospaced face everywhere.
+  isTable?: true
   // How much she has eaten, 0 to 1, from the session's size against the
   // heavy-session trigger: the fuller, the rounder and lazier she is drawn.
   fat?: number
@@ -49,6 +54,10 @@ export type Note = {
   // Absent from older notes: then the setting.
   lang?: Lang
 }
+
+// The journals' statistics beside the days' money: what the tools put into
+// the chat, what the skills did, how the sessions went (pages.ts).
+export type View = 'tools' | 'skills' | 'sessions'
 
 // The language she speaks: English (the default), Russian, Spanish, Japanese
 // or Chinese (Simplified).

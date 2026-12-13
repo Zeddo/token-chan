@@ -38,8 +38,9 @@ claude plugin install token-chan --marketplace Zeddo/token-chan
 You need:
 
 - **Claude Code 2.1.275 or later.**
-- **Python 3**, only for the statistics over days and the spending line of the
-  chart. Everything else works without it.
+- **Python 3**, only for the statistics over days, the Tools, Skills and All
+  sessions pages and the spending line of the chart. Everything else works
+  without it.
 - **For Japanese or Chinese, a terminal font with CJK characters.** Most
   systems have one already; she measures those characters as two cells wide,
   as terminals draw them.
@@ -127,10 +128,12 @@ an empty prompt.** The hint under the buttons says which digits work right now.
 - **Only the branch you are in is open**, so the menu stays about as tall as
   her picture. A branch longer than that scrolls: «↑» or «↓» at the edge of the
   list says there is more.
-- **A statistic** (Session, 7, 14 or 30 days, ♡ Saved) opens in place of the
-  menu with the way on top. «← Back» (digit 1), Esc or ← returns to the menu
-  where you were. If no message of hers is behind it (you opened the statistic
-  with a command), leaving the menu closes her.
+- **A statistic** (Session, 7, 14 or 30 days, ♡ Saved, Tools, Skills, All
+  sessions) opens in place of the menu with the way on top. «← Back» (digit
+  1), Esc or ← returns to the menu where you were; its hint row says so:
+  `↑ digits 1–2 in an empty prompt · Esc/← back`. If no message of hers is
+  behind it (you opened the statistic with a command), leaving the menu closes
+  her.
 - `/token-chan menu` opens the menu at once, and `/token-chan settings` opens
   it on the settings.
 
@@ -138,7 +141,8 @@ an empty prompt.** The hint under the buttons says which digits work right now.
 ♡ menu
 ├ ≡ Statistics
 │ ├ Session · 7 · 14 · 30 days
-│ └ ♡ Saved (the chart)
+│ ├ ♡ Saved (the chart)
+│ └ Tools · Skills · All sessions (30 days)
 ├ ☼ Settings
 │ └ skin · size · ticker · nag · language · cache
 └ × Hide
@@ -227,6 +231,30 @@ next message comes in the new language.
   30 days as running totals: in grey what you would have spent without
   compacting, in her colour what you did spend; the dotted gap between the
   lines is what compacting saved. On a phone it is left out.
+- **What the tools put into the chat.** «≡ Menu» → Statistics → «Tools» (or
+  `/token-chan tools`; `/token-chan tools 7` for 7 days): over 30 days, the
+  tools whose results filled the conversation most, with their calls, `~`
+  tokens and the share of calls that failed; a tool failing one call in ten
+  is marked. An MCP tool goes under its server's name. Below, one line on what
+  to do about the biggest.
+- **What the skills did.** «Skills» (`/token-chan skills`): the skills that
+  worked most, how many times each was run (by you or by Claude), the steps and
+  ≈ $ of the work done while it was on; how many skills Claude Code lists to
+  the model at every start and what that list costs; how many of them were not
+  run once in the window.
+- **How all the sessions went.** «All sessions» (`/token-chan sessions`):
+  sessions and ≈ $ (and a day), how much of the context was read cheaply from
+  the cache and how much each of your messages reads, Claude's steps per
+  message, cold caches written again and what that cost, compactions by kind
+  (automatic, while you were away, yours) and what they dropped, the helpers'
+  (subagents') share of the cost and their busiest type, the models by cost,
+  and the trend against the 30 days before. Below, one line on what costs most.
+- **What is estimated there.** The journals keep no tokens per tool, so a
+  `~` before tokens means result characters divided by 3.5, and a picture
+  counts as 5000 characters. The skills listing's tokens are its characters
+  divided by 3.5 too. A skill's steps and ≈ $ are the responses Claude Code
+  marks as that skill's work. Every ≈ $ is at API prices, not a bill. Where
+  the window has nothing of the kind, the page says there is nothing yet.
 - **Neko mimi mode.** After a compaction she shows her paws and kneads.
 
 ## Commands
@@ -239,6 +267,7 @@ next message comes in the new language.
 | `/token-chan stats` | this session's statistics |
 | `/token-chan days 30` | statistics over the last days, from the session journals |
 | `/token-chan saved` | what compacting saved, hers and Claude Code's while you were away |
+| `/token-chan tools`, `skills`, `sessions` | what the tools put into the chat, what the skills did, how all the sessions went: over 30 days, or the days given (`/token-chan tools 7`) |
 | `/token-chan chart`, `/token-chan chart 14` | the savings chart over 30 days or the days given (2 to 365) |
 | `/token-chan nocompact`, `/token-chan autocompact` | stop or resume her own compacting before the cache goes cold, this session |
 | `/token-chan warm`, `/token-chan nowarm` | while you are away, keep the cache warm with her pings (each costs a little), or compact as before (the default); remembered across sessions |
@@ -258,8 +287,10 @@ next message comes in the new language.
 She sends nothing anywhere: no account, no e-mail, no analytics. The session's
 figures come from Claude Code itself. The days' figures come from the session
 journals on your own computer, read by `tools/scan.py` and kept in `data/`
-inside the plugin's folder. Her settings and savings stay in Claude Code's
-local store.
+inside the plugin's folder. The scan keeps only names (of tools, skills,
+helper types and models), counts, sizes and times; never the text of a
+message, a file's contents, paths or session titles, and a session's id only
+as a short hash. Her settings and savings stay in Claude Code's local store.
 
 ## Tests
 
@@ -297,6 +328,18 @@ claude plugin test token-chan
   environment, which drawing she picks in each, that your own choice wins and
   `auto` hands it back, that in shorter cells she keeps her proportions and
   never runs past the window, and that her menu is as tall as her picture.
+- `tests/pages.test.ts` checks the Tools, Skills and All sessions pages on a
+  made-up `ledger.json`: their figures, that every row fits the band in all
+  five languages, the way there through the menu and back, the commands, and
+  that a `ledger.json` from before the new scan makes the pages say there is
+  nothing yet.
+
+The scanner checks itself on a made-up journal in a temporary folder (no
+journal of yours is read):
+
+```
+python tools/scan.py --self-test
+```
 
 The three older test files (compact, chart, navigation) run her in Russian,
 the language they were written in.

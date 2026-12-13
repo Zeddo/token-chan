@@ -41,8 +41,9 @@ claude plugin install token-chan --marketplace Zeddo/token-chan
 Necesitas:
 
 - **Claude Code 2.1.275 o posterior.**
-- **Python 3**, solo para las estadísticas por días y la línea de gasto del
-  gráfico. Todo lo demás funciona sin él.
+- **Python 3**, solo para las estadísticas por días, las páginas
+  Herramientas, Skills y Todas las sesiones y la línea de gasto del gráfico.
+  Todo lo demás funciona sin él.
 - **Para japonés y chino, una fuente de terminal con caracteres CJK.** Casi
   todos los sistemas ya tienen una; ella cuenta esos caracteres como dos
   celdas de ancho, igual que los dibuja la terminal.
@@ -131,10 +132,12 @@ qué números funcionan en ese momento.
 - **Solo está abierta la rama en la que estás**, así que el menú no es más
   alto que su dibujo. Una rama más larga se desplaza: «↑» o «↓» en el borde de
   la lista dice que hay más.
-- **Una estadística** (Sesión, 7, 14 o 30 días, ♡ Ahorro) se abre en el lugar
-  del menú, con el camino arriba. «← Atrás» (número 1), Esc o ← vuelven al
-  menú donde estabas. Si detrás no hay un mensaje suyo (abriste la estadística
-  con un comando), al salir del menú ella se cierra.
+- **Una estadística** (Sesión, 7, 14 o 30 días, ♡ Ahorro, Herramientas,
+  Skills, Todas las sesiones) se abre en el lugar del menú, con el camino
+  arriba. «← Atrás» (número 1), Esc o ← vuelven al menú donde estabas; su fila
+  de pista también lo dice: `↑ números 1–2 con la entrada vacía · Esc/← atrás`.
+  Si detrás no hay un mensaje suyo (abriste la estadística con un comando), al
+  salir del menú ella se cierra.
 - `/token-chan menu` abre el menú al instante, y `/token-chan settings` lo
   abre en los ajustes.
 
@@ -142,7 +145,8 @@ qué números funcionan en ese momento.
 ♡ menú
 ├ ≡ Estadísticas
 │ ├ Sesión · 7 · 14 · 30 días
-│ └ ♡ Ahorro (el gráfico)
+│ ├ ♡ Ahorro (el gráfico)
+│ └ Herramientas · Skills · Todas las sesiones (30 días)
 ├ ☼ Ajustes
 │ └ skin · vista · cinta · aviso · idioma · caché
 └ × Cerrar
@@ -234,6 +238,33 @@ mensaje llega en el idioma nuevo.
   habrías gastado sin compactar, en su color lo que sí gastaste; el hueco
   punteado entre las líneas es lo que ahorró compactar. En el teléfono se
   omite.
+- **Lo que las herramientas meten al chat.** «≡ Menú» → Estadísticas →
+  «Herramientas» (o `/token-chan tools`; `/token-chan tools 7` para 7 días):
+  en 30 días, las herramientas cuyos resultados más llenaron la conversación,
+  con sus llamadas, los `~` tokens y la parte de llamadas que fallaron; una
+  herramienta que falla una llamada de cada diez queda marcada. Una
+  herramienta MCP va bajo el nombre de su servidor. Debajo, una línea sobre
+  qué hacer con la mayor.
+- **Lo que hicieron las skills.** «Skills» (`/token-chan skills`): las skills
+  que más trabajaron, cuántas veces se lanzó cada una (por ti o por Claude),
+  los pasos y los ≈ $ del trabajo hecho mientras estaba activa; cuántas skills
+  le lista Claude Code al modelo en cada inicio y cuánto cuesta esa lista;
+  cuántas de ellas no se lanzaron ni una vez en ese tiempo.
+- **Cómo fueron todas las sesiones.** «Todas las sesiones»
+  (`/token-chan sessions`): sesiones y ≈ $ (y por día), cuánto del contexto se
+  leyó barato de la caché y cuánto lee cada mensaje tuyo, los pasos de Claude
+  por mensaje, las cachés frías reescritas y lo que costaron, las
+  compactaciones por tipo (automáticas, sin ti, tuyas) y lo que quitaron, la
+  parte de los agentes (subagentes) en el gasto y su tipo más activo, los
+  modelos por gasto y la tendencia frente a los 30 días anteriores. Debajo,
+  una línea sobre lo que más cuesta.
+- **Qué es estimado ahí.** Los registros no guardan tokens por herramienta,
+  así que una `~` ante los tokens son los caracteres del resultado divididos
+  entre 3,5, y una imagen cuenta como 5000 caracteres. Los tokens de la lista
+  de skills también son sus caracteres entre 3,5. Los pasos y ≈ $ de una skill
+  son las respuestas que Claude Code marca como trabajo de esa skill. Todos
+  los ≈ $ son a precios de la API, no una factura. Si en ese tiempo no hubo
+  nada de eso, la página dice que todavía no hay nada.
 - **Neko mimi mode.** Después de una compactación muestra sus patitas y amasa.
 
 ## Comandos
@@ -246,6 +277,7 @@ mensaje llega en el idioma nuevo.
 | `/token-chan stats` | las estadísticas de esta sesión |
 | `/token-chan days 30` | estadísticas de los últimos días, según los registros de sesiones |
 | `/token-chan saved` | lo que ahorró compactar: lo suyo y lo de Claude Code mientras no estabas |
+| `/token-chan tools`, `skills`, `sessions` | lo que las herramientas meten al chat, lo que hicieron las skills, cómo fueron todas las sesiones: en 30 días o en los días indicados (`/token-chan tools 7`) |
 | `/token-chan chart`, `/token-chan chart 14` | el gráfico de ahorro de 30 días o de los días indicados (de 2 a 365) |
 | `/token-chan nocompact`, `/token-chan autocompact` | que ella deje o vuelva a compactar antes de que se enfríe la caché, en esta sesión |
 | `/token-chan warm`, `/token-chan nowarm` | mientras no estás, mantener la caché caliente con sus pings (cada uno cuesta un poco) o compactar como antes (por defecto); se recuerda entre sesiones |
@@ -265,8 +297,11 @@ mensaje llega en el idioma nuevo.
 No envía nada a ninguna parte: ni cuenta, ni correo, ni analíticas. Las cifras
 de la sesión vienen del propio Claude Code. Las cifras de los días vienen de
 los registros de sesiones en tu propia computadora: las lee `tools/scan.py` y
-se guardan en `data/` dentro de la carpeta del plugin. Sus ajustes y su ahorro
-se quedan en el almacenamiento local de Claude Code.
+se guardan en `data/` dentro de la carpeta del plugin. El escaneo guarda solo
+nombres (de herramientas, skills, tipos de agentes y modelos), cantidades,
+tamaños y horas; nunca el texto de un mensaje, el contenido de un archivo,
+rutas ni títulos de sesiones, y el id de una sesión solo como un hash corto.
+Sus ajustes y su ahorro se quedan en el almacenamiento local de Claude Code.
 
 ## Pruebas
 
@@ -305,6 +340,18 @@ claude plugin test token-chan
   entorno, qué dibujo elige en cada una, que tu propia elección manda y que
   `auto` se la devuelve, que en celdas más bajas conserva sus proporciones y
   nunca se sale de la ventana, y que su menú no es más alto que su dibujo.
+- `tests/pages.test.ts` comprueba las páginas Herramientas, Skills y Todas las
+  sesiones con un `ledger.json` inventado: sus cifras, que cada fila cabe en
+  la franja en los cinco idiomas, el camino hasta ellas por el menú y de
+  vuelta, los comandos, y que con un `ledger.json` de antes del escaneo nuevo
+  las páginas dicen que todavía no hay nada.
+
+El escáner se comprueba a sí mismo con un registro inventado en una carpeta
+temporal (no lee ningún registro tuyo):
+
+```
+python tools/scan.py --self-test
+```
 
 Los tres archivos de pruebas más antiguos (compact, chart, navigation) la
 ejecutan en ruso, el idioma en que se escribieron.
