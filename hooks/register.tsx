@@ -1,5 +1,12 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, SessionCompacted, SessionCompactResult, SessionUsage } from 'claude-code'
+import type {
+  EngineInterface,
+  Register,
+  SessionCompacted,
+  SessionCompactResult,
+  SessionUsage,
+  TurnUsage,
+} from 'claude-code'
 
 import type { Anim, Chart, Lang, Mood, Note, Saved, Size, Skin, Slept, Style, Ticker } from '../types'
 import { asChart, drawChart } from './chart'
@@ -37,6 +44,28 @@ const IDLE_COMPACT_LEAST_TOKENS = 100 * K
 // request, with no turn running or asked for, is Claude Code's while the
 // person is away; the one at its threshold comes inside a turn.
 const AWAY_MS = 30 * MINUTE
+// Where she leaves it to Claude Code she still watches: if by this long
+// before the cache's end no compaction came (its own did not fire), she makes
+// it herself. While another compaction runs then, she looks again this soon.
+const LATE_MS = MINUTE
+const LATE_RETRY_MS = 15 * K
+// Before this version Claude Code compacts while the person is away only with
+// its feature flags fetched; where the fetch is skipped (no telemetry, no
+// nonessential traffic, a cloud provider) she does not count on it.
+const FLAGS_FREE_VERSION = [2, 1, 314]
+// Keeping the cache warm in place of compacting (`/token-chan warm`, off
+// unless the person turns it on, as each ping is a paid request): while they
+// are away on the one-hour cache with a conversation worth keeping, she sends
+// the conversation a ping this long before the cache would go cold. Claude
+// Code's own compaction comes about six minutes before the end, and a ping is
+// a request that starts its wait again, so she comes well before it. Kept
+// from Claude answering, an agent at work or a question waiting, the ping is
+// tried again until this long before the end, and no later.
+const PING_BEFORE_COLD_MS = 12 * MINUTE
+const PING_LATEST_MS = 8 * MINUTE
+// At most this many pings in a row; after the last, the pause is compacted as
+// it would have been without them.
+const MOST_PINGS = 3
 // A press of «Сжать» while Claude answers waits for the turn's end and this.
 const AFTER_TURN_MS = 2 * K
 const BIG_REPEAT_MS = 45 * MINUTE
@@ -69,6 +98,14 @@ const KEEP =
   'the absolute paths of files created or changed; open tasks and the very next step; ' +
   'what the owner asked to remember, to avoid or to confirm first; exact figures, ids, ' +
   'URLs and commands that worked. Drop tool output that was read but not used.'
+
+// Her ping: a turn of the main conversation, so the API reads the cached
+// conversation at the cheap price and the cache lives on for another hour.
+// The model reads it framed as her message; it is asked for the shortest
+// answer, so the ping adds a few dozen tokens to the conversation.
+const PING =
+  'Token-chan is keeping the prompt cache warm while the owner is away. ' +
+  'There is no task: reply with the single word "ok" and use no tools.'
 
 // A note an earlier version stored outlives a reload: the drawing reads every
 // field of it with a fallback.
@@ -107,6 +144,10 @@ const STALE_KEY = 'staleK'
 // was away, hers or Claude Code's, is kept to tell.
 const autoCompact = atom({ plugin: 'token-chan', key: 'autoCompact' } as const, true)
 const slept = atom({ plugin: 'token-chan', key: 'slept' } as const, null)
+// Pings in place of compacting while the person is away: off unless they turn
+// it on (`/token-chan warm`, or the settings); kept under this key.
+const keepWarm = atom({ plugin: 'token-chan', key: 'keepWarm' } as const, false)
+const WARM_KEY = 'warm'
 // What the counted compactions saved, hers and Claude Code's while the person
 // is away: this session's in its state, every day's in the store under this
 // key, as a record by calendar day.
@@ -479,10 +520,12 @@ const stale = (w: Words, k: number, idleMs: number | undefined): Note => {
 // What she tells the person back from a pause: the conversation was
 // compacted while they were away, by her or by Claude Code, and how much
 // smaller it is. Claude Code says in the transcript that it did; she adds
-// the sizes and that its saving is counted with hers.
-const woke = (w: Words, away: Slept): Note => {
+// the sizes and that its saving is counted with hers. Her pings before it,
+// if she sent any, close the note: what they cost.
+const woke = (w: Words, away: Slept, pinged?: Pinged): Note => {
   const before = Math.round(away.before / K)
   const after = away.after === undefined ? undefined : Math.round(away.after / K)
+  const pings = pinged === undefined ? [] : [w.wokePings(pinged.count, pinged.usd.toFixed(2))]
 
   if (away.by === 'claude') {
     return {
@@ -491,7 +534,7 @@ const woke = (w: Words, away: Slept): Note => {
       tag: w.idleTag,
       shout: w.idleShout,
       title: `${w.name} ♡ ${w.idleTitle}`,
-      lines: [w.wokeWas(before, after), w.idleCounted(w.buttons.saved.face)],
+      lines: [w.wokeWas(before, after), w.idleCounted(w.buttons.saved.face), ...pings],
     }
   }
 
@@ -501,9 +544,30 @@ const woke = (w: Words, away: Slept): Note => {
     tag: w.wokeTag,
     shout: w.wokeShout,
     title: `${w.name} ♡ ${w.wokeTitle}`,
-    lines: [w.wokeWas(before, after), w.wokeWarm, w.wokeOff],
+    lines: [w.wokeWas(before, after), w.wokeWarm, w.wokeOff, ...pings],
   }
 }
+
+// Her pings while the person was away, as she tells of them: how many, and
+// what they cost in dollars.
+type Pinged = { count: number; usd: number }
+
+// Back to a cache her pings kept warm: what they cost, what writing the
+// conversation again would have cost, and what came of it. `counted`: the
+// cache would have gone cold, the difference is in «♡ Экономия»; `moot`: it
+// would have lived anyway; `lost`: it went cold all the same.
+const warmed = (w: Words, pinged: Pinged, rewrite: number | undefined, came: 'counted' | 'moot' | 'lost'): Note => ({
+  mood: 'daily',
+  anim: 'hearts',
+  tag: w.warmTag,
+  shout: w.warmShout,
+  title: `${w.name} ♡ ${w.warmTitle}`,
+  lines: [
+    w.warmPings(pinged.count, pinged.usd.toFixed(2)),
+    ...(rewrite === undefined ? [] : [w.warmRewrite(rewrite.toFixed(2))]),
+    came === 'counted' ? w.warmCounted(w.buttons.saved.face) : came === 'moot' ? w.warmMoot : w.warmLost,
+  ],
+})
 
 // The session's figures and one piece of advice drawn from them. Her mood
 // follows the figures, so a heavy session brings the agent offer with it.
@@ -611,15 +675,25 @@ const stats = (w: Words, usage: SessionUsage, now: number, limits: Limits, saved
 
 // What the counted compactions saved, in one row's words: the figure, then
 // after « — » what it is. Counted are hers and Claude Code's while the person
-// is away. The count's word («сжатие», «сжатия», «сжатий») is i18n.ts's plural.
+// is away, and her pings that kept the cache warm. The count's word («сжатие»,
+// «сжатия», «сжатий») is i18n.ts's plural.
 const savedLine = (w: Words, saved: Saved): string =>
-  saved.count === 0 ? w.savedNone : w.savedSome(saved.usd.toFixed(2), amount(w, saved.tokens), saved.count)
+  saved.count === 0 && !saved.pings
+    ? w.savedNone
+    : w.savedSome(saved.usd.toFixed(2), amount(w, saved.tokens), saved.count, saved.pings ?? 0)
 
-const plus = (a: Saved, b: Saved): Saved => ({
-  usd: a.usd + b.usd,
-  tokens: a.tokens + b.tokens,
-  count: a.count + b.count,
-})
+// The pings' count is written only where there are some, so a record of
+// compactions alone reads as it always did.
+const plus = (a: Saved, b: Saved): Saved => {
+  const pings = (a.pings ?? 0) + (b.pings ?? 0)
+
+  return {
+    usd: a.usd + b.usd,
+    tokens: a.tokens + b.tokens,
+    count: a.count + b.count,
+    ...(pings === 0 ? {} : { pings }),
+  }
+}
 
 // The store's record by day, every field read with a fallback.
 const asDays = (raw: unknown): Record<string, Saved> => {
@@ -627,7 +701,14 @@ const asDays = (raw: unknown): Record<string, Saved> => {
 
   if (raw !== null && typeof raw === 'object') {
     for (const [day, one] of Object.entries(raw as Record<string, Partial<Saved>>)) {
-      days[day] = { usd: Number(one?.usd) || 0, tokens: Number(one?.tokens) || 0, count: Number(one?.count) || 0 }
+      const pings = Number(one?.pings) || 0
+
+      days[day] = {
+        usd: Number(one?.usd) || 0,
+        tokens: Number(one?.tokens) || 0,
+        count: Number(one?.count) || 0,
+        ...(pings === 0 ? {} : { pings }),
+      }
     }
   }
 
@@ -656,7 +737,7 @@ const savingsNote = (w: Words, days: Record<string, Saved>, session: Saved, now:
     [w.rows.week, savedLine(w, lastDays(days, 7, now))],
     [w.rows.month, savedLine(w, lastDays(days, 30, now))],
     [w.rows.total, savedLine(w, all)],
-    [w.rows.verdict, all.count === 0 ? w.savingsNone : w.savingsSome],
+    [w.rows.verdict, all.count > 0 ? w.savingsSome : all.pings ? w.savingsWarm : w.savingsNone],
     ['', w.savingsWhose],
     ['', w.savingsHow],
     ['', w.savingsPrices],
@@ -1016,9 +1097,27 @@ function base64(bytes: Uint8Array): string {
 // idle compaction): there she leaves it to Claude Code, keeps her list in the
 // summary and counts what it saved. Where it will not (turned off, or a
 // conversation between her 100k and its threshold), she compacts three
-// minutes before the cache's end herself. The five-minute cache is left
-// alone: a pause that short is no absence, and Claude Code waits for none.
+// minutes before the cache's end herself. Where she leaves it to Claude Code,
+// a late timer a minute before the end makes it if Claude Code did not. The
+// five-minute cache is left alone: a pause that short is no absence, and
+// Claude Code waits for none. With pings on, she first keeps the cache warm.
 let warmTimer: { cancel: () => void } | undefined
+let lateTimer: { cancel: () => void } | undefined
+let pingTimer: { cancel: () => void } | undefined
+// How many compactions of the main conversation run now, whoever's, the
+// summary Claude Code writes ahead of time included: hers waits for them.
+let compacting = 0
+// When she last compacted the conversation while the person was away.
+let awayCompactAt = 0
+// Her pings in a row since the person's last prompt, and what they kept: the
+// cache's end before the first (when it would have gone cold), the
+// conversation's size then, what they cost so far.
+let pings = 0
+let warmth: { coldAt: number; tokens: number; usd: number } | undefined
+// Set from her ping's submit until its turn starts; then its turn's id, until
+// it ends. A ping's turn is no turn of the person's.
+let isPingAsked = false
+let pingTurnId: string | undefined
 // When the main conversation last ended a turn, and was last compacted: one
 // compaction per pause, whoever made it.
 let lastTurnAt = 0
@@ -1068,6 +1167,9 @@ const PER_MILLION = 1_000_000
 // a compacted conversation weighs (system prompt, tools, summary).
 const SUMMARY_GUESS = 8 * K
 const AFTER_GUESS = 30 * K
+// What a ping writes to the cache when the engine reports nothing: the last
+// answer, her ping and the reply.
+const PING_GUESS = 500
 
 // A counted compaction is done, hers or Claude Code's while the person is
 // away: its price is taken off and the count begins.
@@ -1168,7 +1270,7 @@ const isOff = (value: unknown): boolean => value === false || String(value).trim
 // When the settings cannot be read, she does not count on it.
 async function claudeCompactsIdle($: EngineInterface, tokens: number): Promise<boolean> {
   try {
-    if (!isPersonHere) {
+    if (!isPersonHere || (await isFlagless($))) {
       return false
     }
 
@@ -1200,6 +1302,55 @@ async function claudeCompactsIdle($: EngineInterface, tokens: number): Promise<b
   }
 }
 
+// Whether a version, as its numbers, comes before another.
+const isBefore = (parts: number[], than: number[]): boolean => {
+  for (const [at, part] of than.entries()) {
+    const was = parts[at] ?? 0
+
+    if (was !== part) {
+      return was < part
+    }
+  }
+
+  return false
+}
+
+// A version older than the one that needs no feature flags, where the flags
+// are not fetched: then Claude Code does not compact while the person is
+// away. A version that cannot be read or is not spelled as a release counts
+// as new, and so does any where the flags are fetched.
+async function isFlagless($: EngineInterface): Promise<boolean> {
+  let base: string | undefined
+
+  try {
+    base = (await $.session.version()).base
+  } catch {
+    return false
+  }
+
+  const parts = (base ?? '').split(/[.-]/).slice(0, 3).map(Number)
+
+  if (parts.length < 3 || parts.some(part => !Number.isInteger(part)) || !isBefore(parts, FLAGS_FREE_VERSION)) {
+    return false
+  }
+
+  // Each name is read as written: the engine allows only the names it sees.
+  const skipped = [
+    await $.env.get('CLAUDE_CODE_DISABLE_FEATURE_FLAGS'),
+    await $.env.get('DISABLE_GROWTHBOOK'),
+    await $.env.get('DISABLE_TELEMETRY'),
+    await $.env.get('DO_NOT_TRACK'),
+    await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'),
+    await $.env.get('CLAUDE_CODE_USE_BEDROCK'),
+    await $.env.get('CLAUDE_CODE_USE_VERTEX'),
+    await $.env.get('CLAUDE_CODE_USE_FOUNDRY'),
+    await $.env.get('CLAUDE_CODE_USE_ANTHROPIC_AWS'),
+    await $.env.get('CLAUDE_CODE_USE_MANTLE'),
+  ]
+
+  return skipped.some(isTruthy)
+}
+
 // An `auto` compaction of the main conversation, about to run: Claude Code's
 // while the person is away, or the one at its threshold? Away: no turn runs
 // or was asked for since the last, and the last request on the one-hour cache
@@ -1221,13 +1372,26 @@ async function awayOf($: EngineInterface): Promise<{ tokens: number; cache: Sess
   return (await $.clock.now()) - lastRequestAt >= AWAY_MS ? { tokens: usage.context.tokens ?? 0, cache } : undefined
 }
 
-// Sets her timer for the cache's current end; any older one is dropped.
-// None where Claude Code will compact while the person is away.
-async function arm($: EngineInterface): Promise<void> {
-  warmTimer?.cancel()
-  warmTimer = undefined
+// A timer dropped, if one is set; what is left in its place is none.
+const stop = (timer: { cancel: () => void } | undefined): undefined => {
+  timer?.cancel()
 
-  if (!(await read($, autoCompact))) {
+  return undefined
+}
+
+// Sets her timers for the cache's current end; any older ones are dropped.
+// With pings on, a ping first. Then her compaction three minutes before the
+// end, or, where Claude Code will compact while the person is away, the late
+// one a minute before it, in case it did not.
+async function arm($: EngineInterface): Promise<void> {
+  warmTimer = stop(warmTimer)
+  lateTimer = stop(lateTimer)
+  pingTimer = stop(pingTimer)
+
+  const isCompacting = await read($, autoCompact)
+  const isWarming = await read($, keepWarm)
+
+  if (!isCompacting && !isWarming) {
     return
   }
 
@@ -1240,13 +1404,32 @@ async function arm($: EngineInterface): Promise<void> {
     !cache.isWarm ||
     cache.ttl !== '1h' ||
     cache.expiresAt === undefined ||
-    tokens < AUTO_COMPACT_TOKENS ||
-    (await claudeCompactsIdle($, tokens))
+    tokens < AUTO_COMPACT_TOKENS
   ) {
     return
   }
 
   const left = cache.expiresAt - (await $.clock.now())
+
+  if (isWarming && isPersonHere && pings < MOST_PINGS && left > PING_BEFORE_COLD_MS) {
+    pingTimer = $.clock.after(left - PING_BEFORE_COLD_MS, () => {
+      void ping($)
+    })
+  }
+
+  if (!isCompacting) {
+    return
+  }
+
+  if (await claudeCompactsIdle($, tokens)) {
+    if (left > LATE_MS) {
+      lateTimer = $.clock.after(left - LATE_MS, () => {
+        void late($)
+      })
+    }
+
+    return
+  }
 
   if (left > BEFORE_COLD_MS) {
     warmTimer = $.clock.after(left - BEFORE_COLD_MS, () => {
@@ -1277,26 +1460,84 @@ async function squeeze($: EngineInterface): Promise<void> {
 
     const tokens = usage.context.tokens ?? 0
 
-    // Claude answering, an agent at work or a question waiting: not now. And
-    // not where Claude Code compacts it itself (a setting may have moved).
-    if (
-      cache === undefined ||
-      !cache.isWarm ||
-      tokens < AUTO_COMPACT_TOKENS ||
-      !(await isIdle($)) ||
-      (await claudeCompactsIdle($, tokens))
-    ) {
+    // Claude answering, an agent at work or a question waiting: not now.
+    if (cache === undefined || !cache.isWarm || tokens < AUTO_COMPACT_TOKENS || !(await isIdle($))) {
       return
     }
 
-    ownCompact = 'away'
+    // Claude Code compacts it itself now (a setting may have moved): her late
+    // timer stands in for this one.
+    if (await claudeCompactsIdle($, tokens)) {
+      await arm($)
 
+      return
+    }
+
+    await compactAway($, tokens, cache, now)
+  } catch {
+    // A compaction that failed leaves the conversation as it was.
+  }
+}
+
+// Where she left it to Claude Code: a minute before the cache's end and no
+// compaction in this pause, so its own did not fire. She makes it, unless
+// a compaction runs this moment (Claude Code's may be under way): then she
+// looks again shortly, while the cache lives. One compaction per pause.
+async function late($: EngineInterface): Promise<void> {
+  lateTimer = undefined
+
+  try {
+    if (!(await read($, autoCompact)) || lastCompactAt > lastTurnAt) {
+      return
+    }
+
+    const usage = await $.session.usage()
+    const cache = usage.promptCache
+    const now = await $.clock.now()
+
+    if (cache?.expiresAt !== undefined && cache.expiresAt - now > LATE_MS + MINUTE) {
+      await arm($)
+
+      return
+    }
+
+    const tokens = usage.context.tokens ?? 0
+
+    if (cache === undefined || !cache.isWarm || tokens < AUTO_COMPACT_TOKENS) {
+      return
+    }
+
+    if (compacting > 0 || isTurnOn || !(await isIdle($))) {
+      lateTimer = $.clock.after(LATE_RETRY_MS, () => {
+        void late($)
+      })
+
+      return
+    }
+
+    await compactAway($, tokens, cache, now)
+  } catch {
+    // A compaction that failed leaves the conversation as it was.
+  }
+}
+
+// Her compaction while the person is away: counted, and told of on return.
+async function compactAway(
+  $: EngineInterface,
+  tokens: number,
+  cache: SessionUsage['promptCache'],
+  now: number,
+): Promise<void> {
+  ownCompact = 'away'
+
+  try {
     const done = await $.session.compact({ instructions: KEEP })
 
     await credit($, done, tokens, cache)
 
     if (done.skip === undefined) {
       lastCompactAt = await $.clock.now()
+      awayCompactAt = lastCompactAt
 
       const away: Slept = { before: done.tokensBefore ?? tokens, at: now }
 
@@ -1306,11 +1547,165 @@ async function squeeze($: EngineInterface): Promise<void> {
 
       await update($, slept, () => away)
     }
-  } catch {
-    // A compaction that failed leaves the conversation as it was.
   } finally {
     ownCompact = undefined
   }
+}
+
+// A ping keeps the cache warm: sent only while the person is away on the
+// one-hour cache with a conversation worth keeping, nothing compacted in this
+// pause, and nobody busy; if Claude answers, an agent works or a question
+// waits, she tries again shortly, until it would come too close to Claude
+// Code's own compaction. Every value is read again, as it may have moved.
+async function ping($: EngineInterface): Promise<void> {
+  pingTimer = undefined
+
+  try {
+    if (
+      !(await read($, keepWarm)) ||
+      !isPersonHere ||
+      pings >= MOST_PINGS ||
+      lastCompactAt > lastTurnAt ||
+      askedAt > lastTurnAt ||
+      isPingAsked ||
+      pingTurnId !== undefined
+    ) {
+      return
+    }
+
+    const usage = await $.session.usage()
+    const cache = usage.promptCache
+    const now = await $.clock.now()
+
+    if (cache?.expiresAt !== undefined && cache.expiresAt - now > PING_BEFORE_COLD_MS + MINUTE) {
+      await arm($)
+
+      return
+    }
+
+    const tokens = usage.context.tokens ?? 0
+
+    if (
+      cache === undefined ||
+      !cache.isWarm ||
+      cache.ttl !== '1h' ||
+      cache.expiresAt === undefined ||
+      tokens < AUTO_COMPACT_TOKENS
+    ) {
+      return
+    }
+
+    if (compacting > 0 || isTurnOn || !(await isIdle($))) {
+      if (cache.expiresAt - now > PING_LATEST_MS + LATE_RETRY_MS) {
+        pingTimer = $.clock.after(LATE_RETRY_MS, () => {
+          void ping($)
+        })
+      }
+
+      return
+    }
+
+    warmth ??= { coldAt: cache.expiresAt, tokens, usd: 0 }
+    pings += 1
+    isPingAsked = true
+
+    const sent = await $.prompt.submit({ text: PING })
+
+    if (sent.drop !== undefined) {
+      unping()
+    }
+  } catch {
+    unping()
+  }
+}
+
+// A ping that did not go out: as if never sent.
+function unping(): void {
+  if (!isPingAsked) {
+    return
+  }
+
+  isPingAsked = false
+  pings = Math.max(0, pings - 1)
+
+  if (pings === 0) {
+    warmth = undefined
+  }
+}
+
+// What a ping cost, as the API reported it, or a guess when it did not: the
+// conversation read from the cache, the little written to it, the reply. It
+// is taken off at once, so a ping nobody came back after is pure cost.
+async function spendPing($: EngineInterface, used: TurnUsage | undefined): Promise<void> {
+  const price = await priceOf($, used?.model ?? lastModel)
+  const tokens = warmth?.tokens ?? 0
+  let spentTokens = tokens + PING_GUESS
+  let spentUsd = price === undefined ? 0 : (tokens * price.cacheRead + PING_GUESS * price.cacheWrite1h) / PER_MILLION
+
+  if (used !== undefined) {
+    const written = used.cache_creation_input_tokens
+    // The cache's writes by lifetime where the engine says; the rest is the
+    // one-hour cache's, as a ping is sent on no other.
+    const short = Math.min(written, used.ephemeral_5m_input_tokens ?? 0)
+
+    spentTokens = used.input_tokens + used.output_tokens + used.cache_read_input_tokens + written
+    spentUsd =
+      price === undefined
+        ? 0
+        : (used.input_tokens * price.input +
+            used.output_tokens * price.output +
+            used.cache_read_input_tokens * price.cacheRead +
+            short * price.cacheWrite5m +
+            (written - short) * price.cacheWrite1h) /
+          PER_MILLION
+  }
+
+  owed = plus(owed, { usd: -spentUsd, tokens: -spentTokens, count: 0, pings: 1 })
+
+  if (warmth !== undefined) {
+    warmth.usd += spentUsd
+  }
+}
+
+// The person is back after her pings, and nothing was compacted: was the
+// cache kept? If it would have gone cold by now and is warm, the pings saved
+// writing the conversation again, less reading it: that goes to «♡ Экономия»,
+// where the pings' cost already is.
+async function welcomeWarm(
+  $: EngineInterface,
+  w: Words,
+  kept: NonNullable<typeof warmth>,
+  count: number,
+  cache: SessionUsage['promptCache'],
+  now: number,
+): Promise<Note> {
+  const price = await priceOf($, lastModel)
+  const rewrite = price === undefined ? undefined : (kept.tokens * price.cacheWrite1h) / PER_MILLION
+  const pinged = { count, usd: kept.usd }
+
+  if (cache === undefined || !cache.isWarm) {
+    return warmed(w, pinged, rewrite, 'lost')
+  }
+
+  if (now < kept.coldAt) {
+    return warmed(w, pinged, rewrite, 'moot')
+  }
+
+  if (price !== undefined) {
+    owed = plus(owed, { usd: (kept.tokens * (price.cacheWrite1h - price.cacheRead)) / PER_MILLION, tokens: 0, count: 0 })
+    await keep($)
+  }
+
+  return warmed(w, pinged, rewrite, 'counted')
+}
+
+// Pings and their timer end with the person's prompt, or a new session; so
+// does a ping asked for whose turn never started.
+function forgetPings(): void {
+  pings = 0
+  warmth = undefined
+  isPingAsked = false
+  pingTimer = stop(pingTimer)
 }
 
 // A compaction for a press of «Сжать», counted like the others.
@@ -1366,6 +1761,19 @@ async function runQueued($: EngineInterface): Promise<void> {
   }
 }
 
+// Pings on or off, from the command or the settings: kept, and the timers
+// set again for it.
+async function setWarm($: EngineInterface, isOn: boolean): Promise<void> {
+  await $.store.set(WARM_KEY, isOn)
+  await update($, keepWarm, () => isOn)
+
+  try {
+    await arm($)
+  } catch {
+    pingTimer = stop(pingTimer)
+  }
+}
+
 export const register: Register = on => {
   let lastModelNoteAt = 0
   // A drawing that failed is not asked for again: she speaks in plain lines.
@@ -1412,6 +1820,13 @@ export const register: Register = on => {
     if ((await $.store.get(MAP_KEY)) === false) {
       await update($, mapOn, () => false)
     }
+
+    if ((await $.store.get(WARM_KEY)) === true) {
+      await update($, keepWarm, () => true)
+    }
+
+    forgetPings()
+    pingTurnId = undefined
 
     if ((await $.store.get(TICKER_KEY)) === 'h') {
       await update($, ticker, () => 'h' as const)
@@ -1463,15 +1878,27 @@ export const register: Register = on => {
 
       await update($, autoCompact, () => isOn)
 
-      if (isOn) {
+      try {
         await arm($)
-      } else {
-        warmTimer?.cancel()
-        warmTimer = undefined
+      } catch {
+        // Without the figures there is no timer; the next measure sets it.
+        warmTimer = stop(warmTimer)
+        lateTimer = stop(lateTimer)
       }
 
       return {
         text: isOn ? w.replyAutoOn(AUTO_COMPACT_TOKENS / K) : w.replyAutoOff,
+        isTextDisplayOnly: true,
+      }
+    }
+
+    // Pings that keep the cache warm while the person is away, in place of
+    // compacting; kept in the store, off unless turned on.
+    if (arg === 'warm' || arg === 'nowarm') {
+      await setWarm($, arg === 'warm')
+
+      return {
+        text: arg === 'warm' ? w.replyWarmOn(PING_BEFORE_COLD_MS / MINUTE, MOST_PINGS) : w.replyWarmOff,
         isTextDisplayOnly: true,
       }
     }
@@ -1685,7 +2112,8 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    if (e.command !== undefined || e.isMeta === true) {
+    // Her own ping goes as it is, with nothing of hers beside it.
+    if (e.command !== undefined || e.isMeta === true || e.text === PING) {
       return next(e)
     }
 
@@ -1696,6 +2124,12 @@ export const register: Register = on => {
 
       // A turn is on its way: a compaction until it ends is none of an absence.
       askedAt = now
+
+      // The person is back: her pings, if any, are told of below.
+      const kept = warmth
+      const count = pings
+
+      forgetPings()
 
       const usage = await $.session.usage()
       const tokens = usage.context.tokens ?? 0
@@ -1709,7 +2143,9 @@ export const register: Register = on => {
       if (away !== null) {
         // Back from a pause the conversation was compacted in: that comes first.
         await update($, slept, () => null)
-        shown = woke(w, away)
+        shown = woke(w, away, kept === undefined || count === 0 ? undefined : { count, usd: kept.usd })
+      } else if (kept !== undefined && count > 0) {
+        shown = await welcomeWarm($, w, kept, count, cache, now)
       } else if (cache !== undefined && !cache.isWarm && tokens >= limits.stale) {
         const idleMs =
           cache.expiresAt === undefined
@@ -1758,6 +2194,20 @@ export const register: Register = on => {
 
     // Claude Code's own while the person is away: what it saves is read first.
     if (isMain && e.trigger === 'auto' && ownCompact === undefined) {
+      // She compacted in this pause already, and no turn runs or was asked
+      // for since: not a second time.
+      if (!isTurnOn && askedAt <= lastTurnAt && awayCompactAt > lastTurnAt) {
+        let words = wordsOf(DEFAULT_LANG)
+
+        try {
+          words = await wordsNow($)
+        } catch {
+          // Said in the default language, then.
+        }
+
+        return { skip: words.compactedAlready }
+      }
+
       try {
         away = await awayOf($)
       } catch {
@@ -1765,7 +2215,19 @@ export const register: Register = on => {
       }
     }
 
-    const done = await next(instructions === e.instructions ? e : { ...e, instructions })
+    if (isMain) {
+      compacting += 1
+    }
+
+    let done: SessionCompactResult
+
+    try {
+      done = await next(instructions === e.instructions ? e : { ...e, instructions })
+    } finally {
+      if (isMain) {
+        compacting -= 1
+      }
+    }
 
     try {
       // A summary written ahead of time installs nothing; its cost is kept for
@@ -1778,8 +2240,9 @@ export const register: Register = on => {
         const now = await $.clock.now()
 
         lastCompactAt = now
-        warmTimer?.cancel()
-        warmTimer = undefined
+        warmTimer = stop(warmTimer)
+        lateTimer = stop(lateTimer)
+        pingTimer = stop(pingTimer)
 
         // Someone else's compaction: what follows is no longer counted, unless
         // it is Claude Code's while the person is away.
@@ -1823,7 +2286,14 @@ export const register: Register = on => {
       isTurnOn = false
 
       try {
-        lastTurnAt = await $.clock.now()
+        // Her ping's turn is no turn of the person's: its cost is counted.
+        if (pingTurnId !== undefined && e.turnId === pingTurnId) {
+          pingTurnId = undefined
+          await spendPing($, e.usage)
+        } else {
+          lastTurnAt = await $.clock.now()
+        }
+
         await keep($)
 
         if (isCompactQueued) {
@@ -1845,6 +2315,11 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       isTurnOn = true
+
+      if (isPingAsked) {
+        isPingAsked = false
+        pingTurnId = e.turnId
+      }
     }
 
     if (e.agentId === undefined && episode !== undefined && episode.isCold === undefined) {
@@ -1907,6 +2382,7 @@ export const register: Register = on => {
     const isSettings = onPage === 'settings'
     const isPeriod = onPage === 'period'
     const isMapOn = await read($, mapOn)
+    const isWarmOn = await read($, keepWarm)
     // Where the person is in the menu: the rule above says the way there, and
     // the map beside the band marks it.
     const here = placeOf(onPage, shown)
@@ -2211,6 +2687,18 @@ export const register: Register = on => {
 
           await $.store.set(LANG_KEY, to)
           await update($, lang, () => to)
+          await touch($)
+        },
+      })
+      // While the person is away: pings that keep the cache warm, or the
+      // compaction as before.
+      menu.push({
+        key: 'warm',
+        label: w.buttons.warm,
+        face: w.warmFace(isWarmOn),
+        ground: look.pale,
+        press: async () => {
+          await setWarm($, !isWarmOn)
           await touch($)
         },
       })

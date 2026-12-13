@@ -98,7 +98,7 @@ an empty prompt.** The hint under the buttons says which digits work right now.
 │ └ ♡ Saved (the chart)
 ├ ☼ Settings
 │ ├ skin · size · ticker · nag · map
-│ └ language
+│ └ language · cache
 └ tip · compact · agent · hide
 ```
 
@@ -114,7 +114,7 @@ an empty prompt.** The hint under the buttons says which digits work right now.
   `── ♡ menu › statistics › 30 days`.
 - **A map of the menu opens on the right** while you walk the menu: it marks
   where you are with «◀» and lights the way there. It needs a wide window,
-  about 140 columns (about 165 on the settings page); in a narrower one only
+  about 140 columns (about 180 on the settings page); in a narrower one only
   the line above shows the way. To turn it off: Settings → «Map: on».
 
 ### Settings
@@ -130,6 +130,7 @@ remembers it across sessions.
 | «Nag» | from how big a session she warns: strict 100k, normal 150k, soft 250k tokens |
 | «Map» | the menu's map on the right, on or off |
 | «Language» | her language, in turn: English (`EN`), Russian (`RU`, «Язык»), Spanish (`ES`, «Idioma»), Japanese (`JA`, «言語») or Chinese (`ZH`, «语言») |
+| «Cache» | while you are away: `compact` the conversation (the default), or keep the cache `warm` with her pings, which cost a little each |
 
 What she has already said stays as it was; the menu switches at once, and her
 next message comes in the new language.
@@ -151,15 +152,33 @@ next message comes in the new language.
   once it has, the next message pays for the whole conversation again. Claude
   Code compacts a long conversation itself while you are away (its idle
   compaction: on by default, from 200k tokens or what
-  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` says), and she leaves that to it.
-  Where it will not (idle compaction or auto-compact turned off, or a
-  conversation between her 100k and its threshold), she compacts the
-  conversation herself three minutes before the cache expires, while reading
-  it is still cheap. When you are back she says who compacted it, with the
-  size before and after. Never while Claude answers, an agent works or a
-  question waits on you; once per pause; never on the five-minute cache. Her
-  own compacting, off for one session: `/token-chan nocompact`; Claude Code's
-  has its own switch, «Idle compaction» in `/config`.
+  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` says), and she leaves that to it; if
+  a minute before the cache expires it still has not, she does it herself.
+  Where it will not (idle compaction or auto-compact turned off, a
+  conversation between her 100k and its threshold, or a Claude Code older
+  than 2.1.314 that does not fetch its feature flags: `DISABLE_TELEMETRY`,
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, Bedrock, Vertex and the like),
+  she compacts the conversation herself three minutes before the cache
+  expires, while reading it is still cheap. When you are back she says who
+  compacted it, with the size before and after. Never while Claude answers,
+  an agent works or a question waits on you; once per pause, never by both of
+  them; never on the five-minute cache. Her own compacting, off for one
+  session: `/token-chan nocompact`; Claude Code's has its own switch, «Idle
+  compaction» in `/config`.
+- **Keeping the cache warm instead (off by default).** With «Cache: warm» in
+  the settings, or `/token-chan warm`, she keeps the cache from going cold
+  while you are away: 12 minutes before it would expire she sends the
+  conversation a short ping of her own, asking for a one-word reply. It is a
+  real request on the conversation: it reads the cached conversation at the
+  cheap price, and the cache lives on for another hour. At most three pings
+  in a row (about three hours); after that the conversation is compacted as
+  above. Never while Claude answers, an agent works or a question waits on
+  you. Each ping costs money or plan limits (reading the conversation from the
+  cache: about $0.03 for 150k tokens on Opus 5.5) and adds a short exchange to
+  the conversation. When you are back she says how many pings there were,
+  what they cost and what writing the conversation again would have cost;
+  «♡ Saved» counts the difference, and pings you did not come back in time for
+  as pure cost. Off again: `/token-chan nowarm`.
 - **A «⇣ Compact» button** on her heavy-session and cold-cache warnings. Pressed
   while Claude answers, it compacts as soon as the answer is done.
 - **What every summary keeps.** Whoever compacts (your `/compact`, Claude Code
@@ -170,8 +189,9 @@ next message comes in the new language.
   first.
 - **What compacting saved.** Statistics → «♡ Saved» (or `/token-chan saved`):
   dollars and tokens saved by compacting before the cache went cold, hers (her
-  «⇣ Compact» included) and Claude Code's while you were away, for the
-  session, today, 7 and 30 days and in all; also a row «Savings» in the
+  «⇣ Compact» included) and Claude Code's while you were away, and by her
+  pings, less what they cost, for the session, today, 7 and 30 days and in
+  all; also a row «Savings» in the
   session's and the days' statistics. An estimate at API prices
   (`tools/prices.json`, checked against Anthropic's price list), not a bill.
 - **A chart of it.** Above that table, a line chart in braille dots of the last
@@ -190,6 +210,7 @@ next message comes in the new language.
 | `/token-chan saved` | what compacting saved, hers and Claude Code's while you were away |
 | `/token-chan chart`, `/token-chan chart 14` | the savings chart over 30 days or the days given (2 to 365) |
 | `/token-chan nocompact`, `/token-chan autocompact` | stop or resume her own compacting before the cache goes cold, this session |
+| `/token-chan warm`, `/token-chan nowarm` | while you are away, keep the cache warm with her pings (each costs a little), or compact as before (the default); remembered across sessions |
 | `/token-chan limit 200 100` | warn of a heavy session from 200k tokens, of a cold cache from 100k |
 | `/token-chan lang ru`, `lang es`, `lang ja`, `lang zh`, `lang en` | her language, remembered across sessions; `/token-chan lang` alone says which she speaks |
 | `/token-chan neko`, `term`, `sakura`, `cyber`, `theme` | skin |
@@ -217,9 +238,13 @@ claude plugin test token-chan
 
 - `tests/compact.test.ts` runs compaction on a mocked clock: no hour of
   waiting. It checks that she leaves a conversation to Claude Code where its
-  idle compaction will act, compacts it herself where it will not (turned off,
-  or below its threshold), that Claude Code's idle compaction keeps her list
-  and is counted in «♡ Saved», and the prices by model.
+  idle compaction will act and compacts it herself a minute before the end if
+  it did not, compacts it herself where it will not (turned off, below its
+  threshold, or an older Claude Code without its feature flags), that the two
+  never both compact, that Claude Code's idle compaction keeps her list and is
+  counted in «♡ Saved», the prices by model, and her pings: off by default,
+  once per cache window and at most three in a row, never while busy, and
+  counted as they cost and saved.
 - `tests/chart.test.ts` checks the braille chart and draws it above
   «♡ Saved» on each surface.
 - `tests/navigation.test.ts` checks the digits that never move, «← Back», the

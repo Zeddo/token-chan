@@ -102,7 +102,7 @@ qué números funcionan en ese momento.
 │ └ ♡ Ahorro (el gráfico)
 ├ ☼ Ajustes
 │ ├ skin · vista · cinta · aviso · mapa
-│ └ idioma
+│ └ idioma · caché
 └ consejo · compactar · agente · cerrar
 ```
 
@@ -118,7 +118,7 @@ qué números funcionan en ese momento.
   `── ♡ menú › estadísticas › 30 días`.
 - **A la derecha se abre un mapa del menú** mientras recorres el menú: marca
   dónde estás con «◀» e ilumina el camino hasta allí. Necesita una ventana
-  ancha, unas 140 columnas (unas 165 en la página de ajustes); en una más
+  ancha, unas 140 columnas (unas 195 en la página de ajustes); en una más
   angosta, solo la línea de arriba muestra el camino. Para apagarlo:
   Ajustes → «Mapa: sí».
 
@@ -135,6 +135,7 @@ recuerda entre sesiones.
 | «Aviso» | desde qué tamaño de sesión avisa: estricto 100 mil, normal 150 mil, suave 250 mil tokens |
 | «Mapa» | el mapa del menú a la derecha, sí o no |
 | «Idioma» | su idioma, por turno: inglés («Language: EN»), ruso («Язык: RU»), español («Idioma: ES»), japonés («言語: JA») o chino («语言: ZH») |
+| «Caché» | mientras no estás: `compactar` la conversación (por defecto) o mantener la caché caliente (`calentar`) con sus pings, que cuestan un poco cada uno |
 
 Lo que ya dijo se queda como estaba; el menú cambia al instante y su siguiente
 mensaje llega en el idioma nuevo.
@@ -158,15 +159,33 @@ mensaje llega en el idioma nuevo.
   una vez caducada, el próximo mensaje vuelve a pagar toda la conversación.
   Claude Code compacta solo una conversación larga mientras no estás (su idle
   compaction: activada por defecto, desde 200 mil tokens o lo que diga
-  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`), y ella se lo deja. Donde no lo hará
-  (idle compaction o la compactación automática apagadas, o una conversación
-  entre sus 100 mil y el umbral de Claude Code), ella compacta la conversación
-  tres minutos antes de que caduque la caché, mientras leerla todavía es
-  barato. Cuando vuelves, te cuenta quién compactó, con el tamaño de antes y
-  de después. Nunca mientras Claude responde, trabaja un agente o te espera
-  una pregunta; una vez por pausa; nunca con la caché de cinco minutos. Su
-  propia compactación, apagada para una sesión: `/token-chan nocompact`; la de
-  Claude Code tiene su propio interruptor, «Idle compaction» en `/config`.
+  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`), y ella se lo deja; si un minuto
+  antes de que caduque la caché todavía no lo hizo, compacta ella. Donde no lo
+  hará (idle compaction o la compactación automática apagadas, una
+  conversación entre sus 100 mil y el umbral de Claude Code, o un Claude Code
+  anterior a 2.1.314 que no obtiene sus feature flags: `DISABLE_TELEMETRY`,
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, Bedrock, Vertex y similares),
+  ella compacta la conversación tres minutos antes de que caduque la caché,
+  mientras leerla todavía es barato. Cuando vuelves, te cuenta quién compactó,
+  con el tamaño de antes y de después. Nunca mientras Claude responde, trabaja
+  un agente o te espera una pregunta; una vez por pausa, nunca los dos; nunca
+  con la caché de cinco minutos. Su propia compactación, apagada para una
+  sesión: `/token-chan nocompact`; la de Claude Code tiene su propio
+  interruptor, «Idle compaction» en `/config`.
+- **Mantener la caché caliente en su lugar (apagado por defecto).** Con
+  «Caché: calentar» en los ajustes, o `/token-chan warm`, no deja que la caché
+  se enfríe mientras no estás: 12 minutos antes de que caduque envía a la
+  conversación un ping corto suyo que pide una respuesta de una palabra. Es una
+  petición real a la conversación: lee la conversación de la caché al precio
+  barato, y la caché vive una hora más. Como mucho tres pings seguidos (unas
+  tres horas); después la conversación se compacta como arriba. Nunca
+  mientras Claude responde, trabaja un agente o te espera una pregunta. Cada
+  ping cuesta dinero o límites del plan (leer la conversación de la caché:
+  unos $0.03 por 150 mil tokens en Opus 5.5) y añade un intercambio corto a la
+  conversación. Cuando vuelves, te dice cuántos pings hubo, cuánto costaron y
+  cuánto habría costado reescribir la conversación; «♡ Ahorro» cuenta la
+  diferencia, y los pings a los que no volviste a tiempo, como puro gasto.
+  Para apagarlo: `/token-chan nowarm`.
 - **Un botón «⇣ Compactar»** en sus avisos de sesión pesada y de caché fría. Si
   lo pulsas mientras Claude responde, compacta en cuanto termina la respuesta.
 - **Lo que guarda cada resumen.** Quien sea que compacte (tu `/compact`, Claude
@@ -178,7 +197,8 @@ mensaje llega en el idioma nuevo.
 - **Lo que ahorró compactar.** Estadísticas → «♡ Ahorro» (o `/token-chan
   saved`): los dólares y tokens que ahorró compactar antes de que se enfriara
   la caché, lo suyo (su «⇣ Compactar» incluido) y lo de Claude Code mientras
-  no estabas, en la sesión, hoy, 7 y 30 días y en total; también una fila
+  no estabas, y sus pings menos lo que costaron, en la sesión, hoy, 7 y 30
+  días y en total; también una fila
   «Ahorro» en las estadísticas de la sesión y de los días. Una estimación a
   precios de la API (`tools/prices.json`, cotejado con la lista de precios de
   Anthropic), no una factura.
@@ -199,6 +219,7 @@ mensaje llega en el idioma nuevo.
 | `/token-chan saved` | lo que ahorró compactar: lo suyo y lo de Claude Code mientras no estabas |
 | `/token-chan chart`, `/token-chan chart 14` | el gráfico de ahorro de 30 días o de los días indicados (de 2 a 365) |
 | `/token-chan nocompact`, `/token-chan autocompact` | que ella deje o vuelva a compactar antes de que se enfríe la caché, en esta sesión |
+| `/token-chan warm`, `/token-chan nowarm` | mientras no estás, mantener la caché caliente con sus pings (cada uno cuesta un poco) o compactar como antes (por defecto); se recuerda entre sesiones |
 | `/token-chan limit 200 100` | avisar de una sesión pesada desde 200 mil tokens y de una caché fría desde 100 mil |
 | `/token-chan lang es`, `lang ru`, `lang ja`, `lang zh`, `lang en` | su idioma, recordado entre sesiones; `/token-chan lang` solo dice en cuál habla |
 | `/token-chan neko`, `term`, `sakura`, `cyber`, `theme` | skin |
@@ -226,9 +247,13 @@ claude plugin test token-chan
 
 - `tests/compact.test.ts` ejecuta la compactación con un reloj simulado: sin
   esperar una hora. Comprueba que ella deja la conversación a Claude Code
-  donde actuará su idle compaction, que la compacta ella misma donde no
-  (apagada o por debajo del umbral), que la idle compaction de Claude Code
-  guarda su lista y se cuenta en «♡ Ahorro», y los precios por modelo.
+  donde actuará su idle compaction y la compacta ella un minuto antes del
+  final si no lo hizo, que la compacta ella misma donde no (apagada, por
+  debajo del umbral o un Claude Code antiguo sin sus feature flags), que
+  nunca compactan los dos, que la idle compaction de Claude Code guarda su
+  lista y se cuenta en «♡ Ahorro», los precios por modelo, y sus pings:
+  apagados por defecto, uno por ventana de caché y como mucho tres seguidos,
+  nunca con alguien ocupado, y contados por lo que cuestan y ahorran.
 - `tests/chart.test.ts` comprueba el gráfico braille y lo dibuja sobre
   «♡ Ahorro» en cada superficie.
 - `tests/navigation.test.ts` comprueba los números que nunca cambian,

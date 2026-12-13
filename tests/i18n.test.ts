@@ -198,13 +198,15 @@ test('the settings button cycles the language en → ru → es → ja → zh →
   const ui = await band($)
   const hotkeys = async () => [
     (await ui.find({ type: 'Button', key: 'lang' }))?.props.hotkey,
+    (await ui.find({ type: 'Button', key: 'warm' }))?.props.hotkey,
     (await ui.find({ type: 'Button', key: 'back' }))?.props.hotkey,
   ]
 
   await ui.press({ key: 'settings' })
   expect(await faceOf(ui, 'lang')).toContain('Language: EN')
-  // After the five older settings, before «← Back».
-  expect(await hotkeys()).toEqual(['6', '7'])
+  // After the five older settings, then the cache's, before «← Back».
+  expect(await hotkeys()).toEqual(['6', '7', '8'])
+  expect(await faceOf(ui, 'warm')).toContain('Cache: compact')
 
   await ui.press({ key: 'lang' })
   expect(await faceOf(ui, 'lang')).toContain('Язык: RU')
@@ -222,14 +224,14 @@ test('the settings button cycles the language en → ru → es → ja → zh →
   expect(await faceOf(ui, 'map')).toContain('地図: オン')
   expect(kept.get('lang')).toBe('ja')
   expect((await ui.find({ type: 'Text', text: /メニュー › 設定/ }))?.text).toContain('──')
-  expect(await hotkeys()).toEqual(['6', '7'])
+  expect(await hotkeys()).toEqual(['6', '7', '8'])
 
   await ui.press({ key: 'lang' })
   expect(await faceOf(ui, 'lang')).toContain('语言: ZH')
   expect(await faceOf(ui, 'map')).toContain('地图: 开')
   expect(kept.get('lang')).toBe('zh')
   expect((await ui.find({ type: 'Text', text: /菜单 › 设置/ }))?.text).toContain('──')
-  expect(await hotkeys()).toEqual(['6', '7'])
+  expect(await hotkeys()).toEqual(['6', '7', '8'])
 
   await ui.press({ key: 'lang' })
   expect(await faceOf(ui, 'lang')).toContain('Language: EN')
@@ -371,6 +373,15 @@ test('every entry of the dictionary is there and has words, in all five language
   expect(WORDS.es.savedSome('0.97', WORDS.es.kilo(256), 2)).toBe('≈ $0.97 · 256 mil tokens — 2 compactaciones, estimado')
   expect(WORDS.ru.savedSome('0.97', WORDS.ru.kilo(256), 1)).toBe('≈ $0.97 · 256 тыс. токенов — 1 сжатие, оценка')
 
+  // Her pings that kept the cache warm are named after the compactions, and
+  // only where there were some; pings alone read without compactions.
+  expect(WORDS.ru.savedSome('0.97', WORDS.ru.kilo(256), 1, 2)).toBe('≈ $0.97 · 256 тыс. токенов — 1 сжатие, 2 пинга, оценка')
+  expect(WORDS.ru.savedSome('-0.06', WORDS.ru.kilo(-300), 0, 5)).toBe('≈ $-0.06 · -300 тыс. токенов — 5 пингов, оценка')
+  expect(WORDS.en.savedSome('0.97', WORDS.en.kilo(256), 2, 1)).toBe('≈ $0.97 · 256k tokens — 2 compactions, 1 ping, estimate')
+  expect(WORDS.es.savedSome('0.97', WORDS.es.kilo(256), 0, 3)).toBe('≈ $0.97 · 256 mil tokens — 3 pings, estimado')
+  expect(WORDS.ja.savedSome('0.97', WORDS.ja.kilo(256), 1, 3)).toBe('≈ $0.97 · 256K トークン — 圧縮 1回、保温 3回、推定')
+  expect(WORDS.zh.savedSome('0.97', WORDS.zh.kilo(256), 0, 2)).toBe('≈ $0.97 · 256K token — 保温 2 次，估算')
+
   // «♡ Saved» counts Claude Code's compactions while the person is away
   // too: no word of it says they are hers alone.
   for (const lang of LANGS) {
@@ -447,8 +458,38 @@ test('in every language the map, the way, the chart, the row names, her calls an
     fits(lang, `── ♡ ${w.idleTag} `, TEXT_COLUMNS)
 
     // «♡ Saved»'s line of whose compactions it counts, on one row: the mark,
-    // the names' column and its rule take their cells first.
-    fits(lang, w.savingsWhose, STATS_COLUMNS - 4 - (['en', 'ru', 'es'].includes(lang) ? NAME_COLUMNS : NAME_MAX_COLUMNS))
+    // the names' column and its rule take their cells first. So does the
+    // verdict for pings alone. How it is counted, and a row with both counts,
+    // may widen the band a little, as they always have, never past the
+    // statistics' width.
+    const row = STATS_COLUMNS - 4 - (['en', 'ru', 'es'].includes(lang) ? NAME_COLUMNS : NAME_MAX_COLUMNS)
+
+    fits(lang, w.savingsWhose, row)
+    fits(lang, w.savingsWarm, row)
+    fits(lang, w.savingsHow, STATS_COLUMNS)
+    fits(lang, w.savedSome('-12.34', w.kilo(-999), 22, 3), STATS_COLUMNS)
+
+    // Back to a cache her pings kept warm: the title, its lines, the rule's
+    // word and her call; a line of the pings closes a note of compaction.
+    fits(lang, `${w.name} ♡ ${w.warmTitle}`, TEXT_COLUMNS)
+    fits(lang, `── ♡ ${w.warmTag} `, TEXT_COLUMNS)
+    fits(lang, ` ${w.call} ${w.warmShout} `, SHOUT_COLUMNS)
+
+    for (const line of [
+      w.warmPings(3, '12.34'),
+      w.warmRewrite('123.45'),
+      w.warmCounted(w.buttons.saved.face),
+      w.warmMoot,
+      w.warmLost,
+      w.wokePings(3, '12.34'),
+    ]) {
+      fits(lang, line, TEXT_COLUMNS)
+    }
+
+    // The settings page's lines, each within the message.
+    for (const line of w.settingsPage(w.strictness.normal, 150, 80)) {
+      fits(lang, line, TEXT_COLUMNS)
+    }
 
     // Her tips: the title beside her name, each line within the message.
     for (const one of w.tips) {

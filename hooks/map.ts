@@ -18,7 +18,8 @@ export type Mapped = { text: string; tone: Tone }
 
 type Branch = { text: string; place?: Place; isLine?: true }
 
-// The tree in a language's words; the settings end in the language's own row.
+// The tree in a language's words; the settings end in the language's own row
+// and the cache's (pings or compaction while the person is away).
 const treeOf = (lang: Lang): Branch[][] => {
   const { map } = wordsOf(lang)
 
@@ -34,7 +35,7 @@ const treeOf = (lang: Lang): Branch[][] => {
     [{ text: '│ └ ', isLine: true }, { text: map.saved, place: 'saved' }],
     [{ text: '├ ', isLine: true }, { text: map.settings, place: 'settings' }],
     [{ text: '│ ├ ', isLine: true }, { text: map.settingsList }],
-    [{ text: '│ └ ', isLine: true }, { text: map.language }],
+    [{ text: '│ └ ', isLine: true }, { text: map.language }, { text: ' · ', isLine: true }, { text: map.cache }],
     [{ text: '└ ', isLine: true }, { text: map.actions }],
   ]
 }

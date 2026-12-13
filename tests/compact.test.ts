@@ -15,6 +15,8 @@ const SUMMARY = { role: 'user' as const, text: 'summary', toolUses: [] }
 // The end of a main-loop turn, as the engine raises it.
 const TURN_END = { answer: 'ok', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' as const }
 const KEEP_START = 'Token-chan asks the summary to keep'
+// Her ping, as the model reads it.
+const PING_START = 'Token-chan is keeping the prompt cache warm'
 
 // Prices per million tokens as the official table gives them
 // (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-13): a 5-minute
@@ -49,29 +51,52 @@ type World = {
   status: 'idle' | 'busy' | 'waiting'
   compactions: { trigger: string; instructions?: string }[]
   notes: unknown[]
+  // What was submitted, the person's prompts and her pings, with what was
+  // put beside each for the model.
+  prompts: { text: string; context?: readonly string[] }[]
+  // Set, a summary written ahead of time waits for it: a compaction under way.
+  hold?: Promise<void>
+  // Her store, as she keeps it.
+  kept: Map<string, unknown>
 }
-// What Claude Code's settings files and environment hold, as she reads them.
-type Setup = { settings?: Record<string, unknown>; env?: Record<string, string> }
+// What Claude Code's settings files and environment hold, as she reads them,
+// and what her store holds from earlier sessions.
+type Setup = { settings?: Record<string, unknown>; env?: Record<string, string>; store?: Record<string, unknown> }
 
 function engine(on: On, clock: Clock, setup: Setup = {}): World {
+  // She speaks Russian here, as these tests were written in it. Her store is
+  // held here, so that a test can read what she keeps.
+  const kept = new Map<string, unknown>(Object.entries({ lang: 'ru', ...setup.store }))
   const w: World = {
+    kept,
     tokens: 150_000,
     expiresAt: START + 60 * MINUTE,
     ttl: '1h',
     status: 'idle',
     compactions: [],
     notes: [],
+    prompts: [],
   }
 
-  // She speaks Russian here, as these tests were written in it.
-  mock.store(on, { lang: 'ru' })
+  on('store.get', (_, e) => ({ value: kept.get(e.key) }) as never)
+  on('store.set', (_, e) => {
+    kept.set(e.key, e.value)
+
+    return { value: undefined } as never
+  })
+  on('store.delete', (_, e) => {
+    kept.delete(e.key)
+
+    return { value: undefined } as never
+  })
+  on('store.keys', () => ({ value: [...kept.keys()] }) as never)
   mock.env(on, setup.env ?? {})
   on('settings.read', () => ({ value: setup.settings ?? {} }) as never)
   on('command.register', () => ({ value: { command: 'token-chan' } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.info', () => ({ value: { state: { status: w.status } } }) as never)
   on('session.usage', () => ({ value: usage(w, clock) }) as never)
-  on('session.compact', (_, e) => {
+  on('session.compact', async (_, e) => {
     const before = w.tokens
 
     w.compactions.push(
@@ -82,6 +107,10 @@ function engine(on: On, clock: Clock, setup: Setup = {}): World {
 
     // Written ahead of time: kept for later, nothing installed.
     if (e.trigger === 'precompute') {
+      if (w.hold !== undefined) {
+        await w.hold
+      }
+
       return { messages: [SUMMARY], tokensBefore: before, usage: PRECOMPUTE_USAGE }
     }
 
@@ -90,7 +119,12 @@ function engine(on: On, clock: Clock, setup: Setup = {}): World {
     return { messages: [SUMMARY], tokensBefore: before, tokensAfter: 12_000 }
   })
   on('session.measure', (_, e) => ({ changed: e.changed }) as never)
-  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('prompt.submit', (_, e) => {
+    w.prompts.push(e.context === undefined ? { text: e.text } : { text: e.text, context: e.context })
+
+    return { text: e.text }
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('state.set', (_, e, next) => {
     if (e.key === 'note') {
@@ -161,11 +195,48 @@ async function returnAndAsk(
 // The prices file and the model requests, as the engine answers them.
 function priced(on: On) {
   on('fs.read', () => ({ value: JSON.stringify(PRICES) }) as never)
-  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.step', async function* (_, e) {
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
   })
 }
+
+// Her pings sent so far.
+const pingsOf = (w: World) => w.prompts.filter(one => one.text.startsWith(PING_START))
+
+// What a ping's request cost, as the API reports it: the conversation read
+// from the cache, the last answer and the ping written to it for an hour, a
+// one-word reply. On Opus 5.5: 3 × 4 + 5 × 20 + 150k × 0.2 + 200 × 8 = $0.031712.
+const PING_USAGE = {
+  input_tokens: 3,
+  output_tokens: 5,
+  cache_read_input_tokens: 150_000,
+  cache_creation_input_tokens: 200,
+  ephemeral_5m_input_tokens: 0,
+  ephemeral_1h_input_tokens: 200,
+  model: 'claude-opus-5-5',
+}
+
+// Her ping's turn, as the engine runs it after her submit: the cache read,
+// and its end an hour on.
+async function pingTurn(
+  $: {
+    turn: { start: (e: never) => Promise<unknown>; complete: (e: never) => Promise<unknown> }
+    session: { measure: (e: never) => Promise<unknown> }
+  },
+  w: World,
+  clock: Clock,
+  turnId: string,
+  used?: typeof PING_USAGE,
+) {
+  await $.turn.start({ text: PING_START, turnId } as never)
+  await $.turn.complete({ ...TURN_END, turnId, ...(used === undefined ? {} : { usage: used }) } as never)
+  w.expiresAt = clock.now() + 60 * MINUTE
+  await measure($ as never, w, clock)
+}
+
+// The engine's version, as `$.session.version()` gives it.
+const version = (on: On, base: string) =>
+  on('session.version', () => ({ value: { version: `${base} (Claude Code)`, base } }) as never)
 
 const lastNote = (w: World) =>
   w.notes.at(-1) as { title?: string; lines?: string[]; tag?: string; table?: [string, string][] } | null
@@ -200,25 +271,119 @@ test('away, below Claude Code\'s threshold: she compacts 3 minutes before the ca
   expect((last?.lines ?? []).join(' ')).toContain('Было ~150 тыс. токенов, стало ~12 тыс.')
 })
 
-test('past Claude Code\'s threshold she leaves it to Claude Code: no compaction of hers', async ($, on) => {
+test('past Claude Code\'s threshold she leaves it to Claude Code; if none came by a minute before the end, she compacts', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const w = engine(on, clock)
 
   w.tokens = 250_000
   await start($ as never)
   await measure($ as never, w, clock)
-  await clock.advance(70 * MINUTE)
+  await clock.advance(58 * MINUTE + 59_000)
   expect(w.compactions.length).toBe(0)
+
+  // Claude Code's own did not fire: a minute before the end, hers, once.
+  await clock.advance(1_000)
+  expect(w.compactions.length).toBe(1)
+  expect(w.compactions[0]?.instructions ?? '').toContain(KEEP_START)
+  await clock.advance(60 * MINUTE)
+  expect(w.compactions.length).toBe(1)
+
+  // Back: she tells of hers.
+  await $.prompt.submit({ text: 'привет' } as never)
+  expect(lastNote(w)?.title ?? '').toContain('пока Вас не было')
 })
+
+test('Claude Code compacted in time: her late timer stays quiet', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  w.tokens = 250_000
+  await start($ as never)
+  await measure($ as never, w, clock)
+  await clock.advance(54 * MINUTE)
+  await idleCompaction($ as never)
+  await clock.advance(30 * MINUTE)
+  expect(w.compactions.map(one => one.trigger)).toEqual(['precompute', 'auto'])
+})
+
+test('a compaction under way at the late minute: she waits for it, and does not compact after it', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+  let release = () => {}
+
+  w.tokens = 250_000
+  w.hold = new Promise(done => {
+    release = done
+  })
+  await start($ as never)
+  await measure($ as never, w, clock)
+  await clock.advance(58 * MINUTE + 50_000)
+
+  // Claude Code's summary written ahead of time, late, still being written.
+  const ahead = $.session.compact({ trigger: 'precompute', messages: [SUMMARY] } as never)
+
+  await clock.advance(20_000)
+  expect(w.compactions.map(one => one.trigger)).toEqual(['precompute'])
+
+  release()
+  await ahead
+  await $.session.compact({ trigger: 'auto', messages: [SUMMARY] } as never)
+  await clock.advance(MINUTE)
+  expect(w.compactions.map(one => one.trigger)).toEqual(['precompute', 'auto'])
+})
+
+test('after hers in a pause, Claude Code\'s own compaction is not let run a second time', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  w.tokens = 250_000
+  await start($ as never)
+  await measure($ as never, w, clock)
+  await clock.advance(59 * MINUTE)
+  expect(w.compactions.length).toBe(1)
+
+  const late = (await $.session.compact({ trigger: 'auto', messages: [SUMMARY] } as never)) as { skip?: string }
+
+  expect(late.skip ?? '').toContain('уже сжала')
+  expect(w.compactions.length).toBe(1)
+})
+
+// Before Claude Code 2.1.314 its compaction while away needs its feature
+// flags, which these switches keep from being fetched: there she compacts
+// three minutes before the end herself. From 2.1.314, or with the flags
+// fetched, she leaves it to Claude Code.
+const VERSIONS: { base: string; env: Record<string, string>; isHers: boolean }[] = [
+  { base: '2.1.300', env: { DISABLE_TELEMETRY: '1' }, isHers: true },
+  { base: '2.1.250-dev', env: { CLAUDE_CODE_USE_BEDROCK: 'true' }, isHers: true },
+  { base: '2.1.313', env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, isHers: true },
+  { base: '2.1.314', env: { DISABLE_TELEMETRY: '1' }, isHers: false },
+  { base: '2.2.0', env: { CLAUDE_CODE_USE_VERTEX: '1' }, isHers: false },
+  { base: '2.1.300', env: {}, isHers: false },
+]
+
+for (const one of VERSIONS) {
+  test(`version guard: ${one.base} with ${Object.keys(one.env).join(', ') || 'flags fetched'}: ${one.isHers ? 'she compacts' : 'Claude Code does'}`, async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    const w = engine(on, clock, { env: one.env })
+
+    version(on, one.base)
+    w.tokens = 250_000
+    await start($ as never)
+    await measure($ as never, w, clock)
+    await clock.advance(58 * MINUTE)
+    expect(w.compactions.length).toBe(one.isHers ? 1 : 0)
+  })
+}
 
 test('its threshold moves with CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS; a value it cannot read keeps 200k', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const w = engine(on, clock, { env: { CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '120000' } })
 
-  // 150k is past a threshold of 120k: Claude Code's to compact.
+  // 150k is past a threshold of 120k: Claude Code's to compact, not hers
+  // three minutes before the end.
   await start($ as never)
   await measure($ as never, w, clock)
-  await clock.advance(70 * MINUTE)
+  await clock.advance(58 * MINUTE)
   expect(w.compactions.length).toBe(0)
 })
 
@@ -570,4 +735,283 @@ test('any compaction gets her keep list after the person\'s own words', async ($
 
   expect(asked.startsWith('сохрани план')).toBe(true)
   expect(asked).toContain(KEEP_START)
+})
+
+// Keeping the cache warm with pings while the person is away: off unless they
+// turn it on, as each ping is a paid request.
+
+test('pings are off by default: away, she compacts as before and sends nothing', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  await start($ as never)
+  await measure($ as never, w, clock)
+  await clock.advance(58 * MINUTE)
+  expect(pingsOf(w).length).toBe(0)
+  expect(w.compactions.length).toBe(1)
+})
+
+test('/token-chan warm: a ping 12 minutes before the end, once a window, at most three in a row, then the compaction', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  await start($ as never)
+
+  const said = (await $.command.run({ command: 'token-chan', args: 'warm' } as never)) as { text?: string }
+
+  expect(said.text ?? '').toContain('/token-chan nowarm')
+  await measure($ as never, w, clock)
+  await clock.advance(47 * MINUTE)
+  expect(pingsOf(w).length).toBe(0)
+
+  await clock.advance(MINUTE)
+  expect(pingsOf(w).length).toBe(1)
+  // Nothing of hers beside it, no note for the model.
+  expect(pingsOf(w)[0]?.context).toBe(undefined)
+  expect(w.compactions.length).toBe(0)
+
+  // Its turn moved the cache's end: the next ping 48 minutes on, not before.
+  await pingTurn($ as never, w, clock, 'p1')
+  await clock.advance(47 * MINUTE)
+  expect(pingsOf(w).length).toBe(1)
+  await clock.advance(MINUTE)
+  expect(pingsOf(w).length).toBe(2)
+  await pingTurn($ as never, w, clock, 'p2')
+  await clock.advance(48 * MINUTE)
+  expect(pingsOf(w).length).toBe(3)
+  await pingTurn($ as never, w, clock, 'p3')
+
+  // The third was the last: then the compaction three minutes before the end.
+  await clock.advance(56 * MINUTE)
+  expect(pingsOf(w).length).toBe(3)
+  expect(w.compactions.length).toBe(0)
+  await clock.advance(2 * MINUTE)
+  expect(w.compactions.length).toBe(1)
+  await clock.advance(120 * MINUTE)
+  expect(pingsOf(w).length).toBe(3)
+
+  // Back: the compaction first, and a line of the pings before it.
+  await $.prompt.submit({ text: 'привет' } as never)
+
+  const lines = (lastNote(w)?.lines ?? []).join(' ')
+
+  expect(lines).toContain('Было ~150 тыс. токенов, стало ~12 тыс.')
+  expect(lines).toContain('До этого 3 пинга')
+})
+
+test('a ping whose turn never came: no second one in that window, and the compaction as before', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  await start($ as never)
+  await $.command.run({ command: 'token-chan', args: 'warm' } as never)
+  await measure($ as never, w, clock)
+  await clock.advance(56 * MINUTE)
+  expect(pingsOf(w).length).toBe(1)
+  expect(w.compactions.length).toBe(0)
+  await clock.advance(2 * MINUTE)
+  expect(pingsOf(w).length).toBe(1)
+  expect(w.compactions.length).toBe(1)
+})
+
+test('never a ping while Claude answers, an agent works or a question waits; tried again once free', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  await start($ as never)
+  await $.command.run({ command: 'token-chan', args: 'warm' } as never)
+  await measure($ as never, w, clock)
+
+  w.status = 'busy'
+  await clock.advance(49 * MINUTE)
+  expect(pingsOf(w).length).toBe(0)
+  w.status = 'waiting'
+  await clock.advance(MINUTE)
+  expect(pingsOf(w).length).toBe(0)
+
+  // Free again, ten minutes before the end: the ping.
+  w.status = 'idle'
+  await clock.advance(30_000)
+  expect(pingsOf(w).length).toBe(1)
+})
+
+test('busy until too close to Claude Code\'s own compaction: no ping at all', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  w.tokens = 250_000
+  await start($ as never)
+  await $.command.run({ command: 'token-chan', args: 'warm' } as never)
+  await measure($ as never, w, clock)
+  w.status = 'busy'
+  await clock.advance(53 * MINUTE)
+  w.status = 'idle'
+  await clock.advance(5 * MINUTE)
+  expect(pingsOf(w).length).toBe(0)
+})
+
+test('back to a cache her ping kept warm: what it cost, what the rewrite would have, and «Экономия» counts the difference', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  priced(on)
+  await start($ as never)
+  await $.command.run({ command: 'token-chan', args: 'warm' } as never)
+  await measure($ as never, w, clock)
+  await clock.advance(48 * MINUTE)
+  await pingTurn($ as never, w, clock, 'p1', PING_USAGE)
+
+  // Back at minute 65: without the ping the cache would have gone cold at 60.
+  await clock.advance(17 * MINUTE)
+  await $.prompt.submit({ text: 'привет' } as never)
+
+  const note = lastNote(w)
+  const lines = (note?.lines ?? []).join(' ')
+
+  expect(note?.title ?? '').toContain('пока Вас не было, я грела кэш')
+  expect(note?.tag ?? '').toBe('грела кэш')
+  expect(lines).toContain('1 пинг ≈ $0.03.')
+  // 150k written again for an hour at 8 per million.
+  expect(lines).toContain('Записать разговор заново стоило бы ≈ $1.20.')
+  expect(lines).toContain('Разницу считаю в «♡ Экономия».')
+
+  // 150k read at 0.2 where it would have been written at 8: $1.17, less the
+  // ping's $0.031712 = $1.138288. The ping's tokens are spent: 150,208.
+  await $.command.run({ command: 'token-chan', args: 'saved' } as never)
+
+  const saved = lastNote(w)
+
+  expect(saved?.table?.[0]?.[1] ?? '').toBe('≈ $1.14 · -150 тыс. токенов — 1 пинг, оценка')
+  expect((saved?.lines ?? []).join(' ')).toContain('только пинги')
+})
+
+test('back before the cache would have gone cold: the ping was not needed, and only its cost is counted', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  priced(on)
+  await start($ as never)
+  await $.command.run({ command: 'token-chan', args: 'warm' } as never)
+  await measure($ as never, w, clock)
+  await clock.advance(48 * MINUTE)
+  await pingTurn($ as never, w, clock, 'p1', PING_USAGE)
+  await clock.advance(5 * MINUTE)
+  await $.prompt.submit({ text: 'привет' } as never)
+  expect((lastNote(w)?.lines ?? []).join(' ')).toContain('Кэш и так не успел бы остыть.')
+
+  await $.command.run({ command: 'token-chan', args: 'saved' } as never)
+  expect(lastNote(w)?.table?.[0]?.[1] ?? '').toBe('≈ $-0.03 · -150 тыс. токенов — 1 пинг, оценка')
+})
+
+test('pings nobody came back to are pure cost: the cache went cold all the same', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  priced(on)
+  await start($ as never)
+  // No compaction of hers in this session: pings alone.
+  await $.command.run({ command: 'token-chan', args: 'nocompact' } as never)
+  await $.command.run({ command: 'token-chan', args: 'warm' } as never)
+  await measure($ as never, w, clock)
+
+  for (const turnId of ['p1', 'p2', 'p3']) {
+    await clock.advance(48 * MINUTE)
+    await pingTurn($ as never, w, clock, turnId, PING_USAGE)
+  }
+
+  await clock.advance(5 * 60 * MINUTE)
+  expect(pingsOf(w).length).toBe(3)
+  expect(w.compactions.length).toBe(0)
+
+  await $.prompt.submit({ text: 'привет' } as never)
+  expect((lastNote(w)?.lines ?? []).join(' ')).toContain('Кэш всё равно остыл.')
+
+  // Three pings at $0.031712: $0.095136 spent, nothing saved.
+  await $.command.run({ command: 'token-chan', args: 'saved' } as never)
+  expect(lastNote(w)?.table?.[0]?.[1] ?? '').toBe('≈ $-0.10 · -451 тыс. токенов — 3 пинга, оценка')
+})
+
+test('the person\'s prompt ends the pings in a row: after it, three more may come', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  await start($ as never)
+  await $.command.run({ command: 'token-chan', args: 'warm' } as never)
+  await measure($ as never, w, clock)
+  await clock.advance(48 * MINUTE)
+  await pingTurn($ as never, w, clock, 'p1')
+  await clock.advance(48 * MINUTE)
+  await pingTurn($ as never, w, clock, 'p2')
+
+  // The person writes, and leaves again.
+  await clock.advance(10 * MINUTE)
+  await $.prompt.submit({ text: 'привет' } as never)
+  await $.turn.start({ text: 'привет', turnId: 't2' } as never)
+  await $.turn.complete({ ...TURN_END, turnId: 't2' } as never)
+  w.expiresAt = clock.now() + 60 * MINUTE
+  await measure($ as never, w, clock)
+
+  for (const turnId of ['p3', 'p4', 'p5']) {
+    await clock.advance(48 * MINUTE)
+    await pingTurn($ as never, w, clock, turnId)
+  }
+
+  await clock.advance(48 * MINUTE)
+  expect(pingsOf(w).length).toBe(5)
+})
+
+test('/token-chan nowarm stops the pings; the choice is kept for the next session', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  await start($ as never)
+  await $.command.run({ command: 'token-chan', args: 'warm' } as never)
+  await measure($ as never, w, clock)
+
+  const said = (await $.command.run({ command: 'token-chan', args: 'nowarm' } as never)) as { text?: string }
+
+  expect(said.text ?? '').toContain('/token-chan warm')
+  await clock.advance(50 * MINUTE)
+  expect(pingsOf(w).length).toBe(0)
+  expect(w.kept.get('warm')).toBe(false)
+})
+
+test('a session with pings kept on in the store sends them from the start', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock, { store: { warm: true } })
+
+  await start($ as never)
+  await measure($ as never, w, clock)
+  await clock.advance(48 * MINUTE)
+  expect(pingsOf(w).length).toBe(1)
+})
+
+test('the settings button turns the pings on and off, and is kept', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const w = engine(on, clock)
+
+  // A prompt and its answer: her note to press through.
+  await start($ as never)
+  await $.prompt.submit({ text: 'привет' } as never)
+  await $.turn.start({ text: 'привет', turnId: 't1' } as never)
+  await $.turn.complete(TURN_END as never)
+
+  const ui = await $.ui.mount({
+    plugin: 'token-chan',
+    component: 'AbovePrompt',
+    surface: 'terminal',
+    props: { hasSurvey: false },
+  } as never)
+  const face = async () => (await ui.find({ type: 'Button', key: 'warm' }))?.text ?? ''
+
+  await ui.press({ key: 'settings' })
+  expect(await face()).toContain('Кэш: сжать')
+  await ui.press({ key: 'warm' })
+  expect(w.kept.get('warm')).toBe(true)
+  expect(await face()).toContain('Кэш: греть')
+  await ui.unmount()
+
+  await measure($ as never, w, clock)
+  await clock.advance(48 * MINUTE)
+  expect(pingsOf(w).length).toBe(1)
 })

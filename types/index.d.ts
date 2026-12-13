@@ -67,8 +67,12 @@ export type Slept = { before: number; after?: number; at: number; by?: 'claude' 
 
 // What the counted compactions saved, an estimate at API prices: dollars,
 // tokens not read or written again (less the compactions' own), and how many.
-// Counted are hers and Claude Code's while the person is away.
-export type Saved = { usd: number; tokens: number; count: number }
+// Counted are hers and Claude Code's while the person is away. Her pings that
+// kept the cache warm (`/token-chan warm`) are counted too: what each cost is
+// taken off, what writing the conversation again would have cost is added when
+// the person came back to a cache they kept warm; `pings` is how many, absent
+// where there were none.
+export type Saved = { usd: number; tokens: number; count: number; pings?: number }
 
 // How she is drawn: six dots a cell (sextant glyphs), or two (half blocks) for
 // a terminal that draws no sextants. Picked by the terminal unless the person
@@ -121,6 +125,10 @@ declare module 'claude-code' {
       mapOn: boolean
       // The language she speaks, kept in the store under `lang` as well.
       lang: Lang
+      // Whether she keeps the one-hour cache warm with pings while the person
+      // is away, in place of compacting; kept in the store under `warm`. Off
+      // unless the person turns it on: each ping is a paid request.
+      keepWarm: boolean
     }
   }
 }

@@ -131,6 +131,20 @@ const RU = {
   idleShout: 'Claude Code тут прибрался!',
   idleTitle: 'Claude Code сжал разговор без Вас',
   idleCounted: (face: string): string => `Что это сэкономило, считаю в «${face}».`,
+  // Back from a pause her pings kept the cache warm in (`/token-chan warm`):
+  // how many, what they cost, what writing it all again would have cost, and
+  // whether that is counted; after a compaction, a line of the pings before it.
+  warmTag: 'грела кэш',
+  warmShout: 'Я грела кэш, пока Вас не было!',
+  warmTitle: 'пока Вас не было, я грела кэш',
+  warmPings: (count: number, usd: string): string =>
+    `${count} ${pluralRu(count, 'пинг', 'пинга', 'пингов')} ≈ $${usd}.`,
+  warmRewrite: (usd: string): string => `Записать разговор заново стоило бы ≈ $${usd}.`,
+  warmCounted: (face: string): string => `Разницу считаю в «${face}».`,
+  warmMoot: 'Кэш и так не успел бы остыть.',
+  warmLost: 'Кэш всё равно остыл.',
+  wokePings: (count: number, usd: string): string =>
+    `До этого ${count} ${pluralRu(count, 'пинг', 'пинга', 'пингов')} ≈ $${usd} грели кэш.`,
   // The statistics' row names: never wider than 9 cells.
   rows: {
     context: 'Контекст',
@@ -171,13 +185,22 @@ const RU = {
   // What the counted compactions saved, in one row: hers, and Claude Code's
   // while the person is away.
   savedNone: 'пока ноль — сжатий ещё не было',
-  savedSome: (usd: string, tokens: string, count: number): string =>
-    `≈ $${usd} · ${tokens} токенов — ${count} ${pluralRu(count, 'сжатие', 'сжатия', 'сжатий')}, оценка`,
+  savedSome: (usd: string, tokens: string, count: number, pings = 0): string =>
+    `≈ $${usd} · ${tokens} токенов — ` +
+    [
+      count > 0 ? `${count} ${pluralRu(count, 'сжатие', 'сжатия', 'сжатий')}` : '',
+      pings > 0 ? `${pings} ${pluralRu(pings, 'пинг', 'пинга', 'пингов')}` : '',
+      'оценка',
+    ]
+      .filter(part => part !== '')
+      .join(', '),
   // «♡ Экономия»: what compacting before the cache went cold saved.
   savingsNone: 'пока нет: сессии были короткие или Вы не отходили',
   savingsSome: 'сжатие до остывания кэша — так дешевле',
+  // Her pings alone, no compaction: the verdict says what was done.
+  savingsWarm: 'только пинги: грела кэш, пока Вас не было',
   savingsWhose: 'считаю свои сжатия и сжатия Claude Code без Вас',
-  savingsHow: 'чего не пришлось перечитать и записать заново, минус цена сжатий',
+  savingsHow: 'что не перечитано и не записано заново, минус сжатия и пинги',
   savingsPrices: 'по ценам API, это оценка, не счёт',
   savingsTag: 'экономия',
   savingsTitle: (usd: string): string => `сжатия сэкономили ≈ $${usd}`,
@@ -209,7 +232,7 @@ const RU = {
   compactFailed: 'не получилось сжать, набери /compact сам',
   // The slash command's one line in the typeahead and /help.
   description:
-    'Токен-тян: показать памятку по экономии токенов (stats — статистика сессии; saved — сколько сэкономили сжатия; chart, chart 14 — график: сколько ушло бы без сжатий и сколько ушло; nocompact, autocompact — не сжимать или снова сжимать разговор самой перед остыванием кэша; hide — спрятать; mini, full — короткая или полная; neko, term — скин; v, h — бегущая строка по строчкам или лентой; big, stale — примеры; nyan — neko mimi mode; fine, blocks, auto — стиль рисунка (auto — по терминалу); photo — проверка картинок; lang en, ru, es, ja, zh — язык)',
+    'Токен-тян: показать памятку по экономии токенов (stats — статистика сессии; saved — сколько сэкономили сжатия; chart, chart 14 — график: сколько ушло бы без сжатий и сколько ушло; nocompact, autocompact — не сжимать или снова сжимать разговор самой перед остыванием кэша; warm, nowarm — пока Вас нет, греть кэш пингами или сжимать; hide — спрятать; mini, full — короткая или полная; neko, term — скин; v, h — бегущая строка по строчкам или лентой; big, stale — примеры; nyan — neko mimi mode; fine, blocks, auto — стиль рисунка (auto — по терминалу); photo — проверка картинок; lang en, ru, es, ja, zh — язык)',
   // What the command answers in the transcript.
   replyHide: `${RU_NAME} спряталась (=^-^=)ノ`,
   replySaved: `${RU_NAME}: вот сколько сэкономили сжатия`,
@@ -217,6 +240,9 @@ const RU = {
   replyAutoOn: (k: number): string =>
     `${RU_NAME}: если Вы уйдёте, а Claude Code сам не сожмёт разговор, сожму его сама, пока кэш тёплый (от ${k} тыс. токенов, кэш на час)`,
   replyAutoOff: `${RU_NAME}: в этой вкладке сама не сжимаю. Вернуть: /token-chan autocompact`,
+  replyWarmOn: (minutes: number, most: number): string =>
+    `${RU_NAME}: пока Вас нет, буду греть кэш пингом за ${minutes} мин до остывания, до ${most} раз подряд; каждый пинг немного стоит. Выключить: /token-chan nowarm`,
+  replyWarmOff: `${RU_NAME}: больше не грею кэш; пока Вас нет, разговор сжимается. Включить: /token-chan warm`,
   replyNyan: `${RU_NAME}: neko mimi mode!`,
   replyLimitAsk: (big: number, stale: number, min: number, max: number): string =>
     `${RU_NAME}: сейчас большая сессия от ${big} тыс., остывший кэш от ${stale} тыс. Поменять: /token-chan limit 200 100 (тысячи токенов, от ${min} до ${max})`,
@@ -251,6 +277,9 @@ const RU = {
   ],
   photoAlt: '[этот терминал не рисует картинки]',
   compactedTitle: 'умничка, сэмпай! Жамк-жамк~',
+  // Why Claude Code's compaction while the person is away was not let run:
+  // she had compacted the conversation in that pause already.
+  compactedAlready: `${RU_NAME} уже сжала этот разговор, пока Вас не было.`,
   compactedLines: ['Разговор сжат, хвост стал короче.', 'Токены сказали спасибо.'],
   agentTitle: 'ура, делаем агента! Жамк~',
   agentLines: ['Claude ищет рутину в проекте.', 'Список придёт в чат.'],
@@ -271,6 +300,7 @@ const RU = {
     `Ворчу «${strictness}»: о размере — от ${big} тыс. токенов.`,
     'Строго 100 · обычно 150 · мягко 250 тыс.',
     `Своё число: /token-chan limit ${big} ${stale}`,
+    'Кэш «греть»: пингую его без Вас, это платно.',
   ],
   offer: 'Хочешь, сделаю агента на модели попроще?',
   // The buttons: a label for screen readers and the menu, a face drawn.
@@ -292,6 +322,7 @@ const RU = {
     limit: 'Сменить порог большой сессии',
     map: 'Показывать карту меню',
     lang: 'Сменить язык',
+    warm: 'Пока Вас нет: греть кэш или сжимать разговор',
   },
   daysLabel: (days: number): string => `За ${days} дней`,
   daysFace: (days: number): string => `${days} дн.`,
@@ -301,6 +332,7 @@ const RU = {
   limitFace: (strictness: string): string => `Ворчу: ${strictness}`,
   mapFace: (isOn: boolean): string => `Карта: ${isOn ? 'да' : 'нет'}`,
   langFace: (code: string): string => `Язык: ${code}`,
+  warmFace: (isOn: boolean): string => `Кэш: ${isOn ? 'греть' : 'сжать'}`,
   actLabel: (face: string): string => `Сделать сейчас: ${face}`,
   actFace: (face: string): string => `✓ Сделать сейчас: ${face}`,
   actFailed: (face: string): string => `не получилось, набери ${face} сам`,
@@ -317,6 +349,7 @@ const RU = {
     settings: '☼ Настройки',
     settingsList: 'скин · вид · лента · ворчу · карта',
     language: 'язык',
+    cache: 'кэш',
     actions: 'совет · сжать · агент · скрыть',
   },
   // The way to where the person is, in the rule above her message.
@@ -436,6 +469,15 @@ const EN: Words = {
   idleShout: 'Claude Code tidied up!',
   idleTitle: 'Claude Code compacted the chat',
   idleCounted: face => `I count what it saved in «${face}».`,
+  warmTag: 'kept the cache warm',
+  warmShout: 'I kept the cache warm for you!',
+  warmTitle: 'kept the cache warm for you',
+  warmPings: (count, usd) => `${count} ${pluralTwo(count, 'ping', 'pings')} ≈ $${usd}.`,
+  warmRewrite: usd => `Writing it all again would cost ≈ $${usd}.`,
+  warmCounted: face => `I count the difference in «${face}».`,
+  warmMoot: 'The cache would have stayed warm anyway.',
+  warmLost: 'The cache went cold all the same.',
+  wokePings: (count, usd) => `Before that, ${count} ${pluralTwo(count, 'ping', 'pings')} ≈ $${usd} kept it warm.`,
   rows: {
     context: 'Context',
     session: 'Session',
@@ -471,12 +513,20 @@ const EN: Words = {
   compactLoses: 'detail gets lost: have what matters saved to a file first',
   statsFailed: "couldn't count the statistics",
   savedNone: 'zero so far — no compactions counted yet',
-  savedSome: (usd, tokens, count) =>
-    `≈ $${usd} · ${tokens} tokens — ${count} ${pluralTwo(count, 'compaction', 'compactions')}, estimate`,
+  savedSome: (usd, tokens, count, pings = 0) =>
+    `≈ $${usd} · ${tokens} tokens — ` +
+    [
+      count > 0 ? `${count} ${pluralTwo(count, 'compaction', 'compactions')}` : '',
+      pings > 0 ? `${pings} ${pluralTwo(pings, 'ping', 'pings')}` : '',
+      'estimate',
+    ]
+      .filter(part => part !== '')
+      .join(', '),
   savingsNone: "none yet: sessions were short or you didn't step away",
   savingsSome: 'compacted before the cache went cold — cheaper',
+  savingsWarm: 'pings only: I kept the cache warm while you were away',
   savingsWhose: "counted: mine, and Claude Code's while you're away",
-  savingsHow: "what wasn't re-read or rewritten, minus the compactions' cost",
+  savingsHow: "what wasn't re-read or rewritten, less compactions and pings",
   savingsPrices: 'at API prices, an estimate, not a bill',
   savingsTag: 'savings',
   savingsTitle: usd => `compacting saved ≈ $${usd}`,
@@ -502,13 +552,16 @@ const EN: Words = {
   labelDaily: 'tip of the day',
   compactFailed: "couldn't compact, type /compact yourself",
   description:
-    'Token-chan: show a token-saving tip (stats — session statistics; saved — what compacting saved; chart, chart 14 — chart: what would have been spent without it and what was spent; nocompact, autocompact — stop or resume compacting the chat myself before the cache goes cold; hide — hide me; mini, full — short or full; neko, term — skin; v, h — ticker line by line or as a running row; big, stale — examples; nyan — neko mimi mode; fine, blocks, auto — drawing style (auto — by the terminal); photo — image check; lang en, ru, es, ja, zh — language)',
+    'Token-chan: show a token-saving tip (stats — session statistics; saved — what compacting saved; chart, chart 14 — chart: what would have been spent without it and what was spent; nocompact, autocompact — stop or resume compacting the chat myself before the cache goes cold; warm, nowarm — while you are away, keep the cache warm with pings, or compact; hide — hide me; mini, full — short or full; neko, term — skin; v, h — ticker line by line or as a running row; big, stale — examples; nyan — neko mimi mode; fine, blocks, auto — drawing style (auto — by the terminal); photo — image check; lang en, ru, es, ja, zh — language)',
   replyHide: `${EN_NAME} is hiding (=^-^=)ノ`,
   replySaved: `${EN_NAME}: here's what compacting saved`,
   replyChart: span => `${EN_NAME}: drawing what compacting saved over ${EN.days(span)}`,
   replyAutoOn: k =>
     `${EN_NAME}: if you step away and Claude Code won't compact the chat itself, I will, while the cache is warm (from ${k}k tokens, one-hour cache)`,
   replyAutoOff: `${EN_NAME}: I won't compact on my own in this tab. To undo: /token-chan autocompact`,
+  replyWarmOn: (minutes, most) =>
+    `${EN_NAME}: while you're away I'll ping the cache ${minutes} min before it goes cold, up to ${most} times in a row; each ping costs a little. Off: /token-chan nowarm`,
+  replyWarmOff: `${EN_NAME}: no more pings; while you're away the chat gets compacted instead. On: /token-chan warm`,
   replyNyan: `${EN_NAME}: neko mimi mode!`,
   replyLimitAsk: (big, stale, min, max) =>
     `${EN_NAME}: a heavy session is from ${big}k now, a cold cache from ${stale}k. To change: /token-chan limit 200 100 (thousands of tokens, ${min} to ${max})`,
@@ -537,6 +590,7 @@ const EN: Words = {
   photoLines: ['A smooth pink ball with eyes on the left → images work.', 'Grey text on the left → no, I draw in cells.'],
   photoAlt: '[this terminal does not draw images]',
   compactedTitle: 'well done, senpai! Knead-knead~',
+  compactedAlready: `${EN_NAME} already compacted this conversation while you were away.`,
   compactedLines: ['Chat compacted, its tail got shorter.', 'The tokens said thank you.'],
   agentTitle: 'yay, making an agent! Knead~',
   agentLines: ['Claude is looking for routine in the project.', 'The list will come to the chat.'],
@@ -556,6 +610,7 @@ const EN: Words = {
     `Nag «${strictness}»: about size from ${big}k tokens.`,
     'Strict 100 · normal 150 · soft 250k.',
     `Your own: /token-chan limit ${big} ${stale}`,
+    'Cache «warm»: I ping it while you are away; paid.',
   ],
   offer: 'Want me to make an agent on a simpler model?',
   buttons: {
@@ -576,6 +631,7 @@ const EN: Words = {
     limit: 'Change the heavy-session threshold',
     map: 'Show the menu map',
     lang: 'Change language',
+    warm: 'While you are away: keep the cache warm, or compact',
   },
   daysLabel: days => `Last ${days} days`,
   daysFace: days => `${days} days`,
@@ -585,6 +641,7 @@ const EN: Words = {
   limitFace: strictness => `Nag: ${strictness}`,
   mapFace: isOn => `Map: ${isOn ? 'on' : 'off'}`,
   langFace: code => `Language: ${code}`,
+  warmFace: isOn => `Cache: ${isOn ? 'warm' : 'compact'}`,
   actLabel: face => `Do it now: ${face}`,
   actFace: face => `✓ Do it now: ${face}`,
   actFailed: face => `that didn't work, type ${face} yourself`,
@@ -599,6 +656,7 @@ const EN: Words = {
     settings: '☼ Settings',
     settingsList: 'skin · size · ticker · nag · map',
     language: 'language',
+    cache: 'cache',
     actions: 'tip · compact · agent · hide',
   },
   crumbs: {
@@ -712,6 +770,15 @@ const ES: Words = {
   idleShout: '¡Claude Code ordenó por ti!',
   idleTitle: 'Claude Code compactó la charla',
   idleCounted: face => `Lo que ahorró lo cuento en «${face}».`,
+  warmTag: 'caché caliente',
+  warmShout: '¡Mantuve la caché caliente!',
+  warmTitle: 'mantuve la caché caliente',
+  warmPings: (count, usd) => `${count} ${pluralTwo(count, 'ping', 'pings')} ≈ $${usd}.`,
+  warmRewrite: usd => `Reescribirlo todo costaría ≈ $${usd}.`,
+  warmCounted: face => `La diferencia la cuento en «${face}».`,
+  warmMoot: 'La caché seguía caliente de todos modos.',
+  warmLost: 'La caché se enfrió de todos modos.',
+  wokePings: (count, usd) => `Antes, ${count} ${pluralTwo(count, 'ping', 'pings')} ≈ $${usd} la calentaron.`,
   rows: {
     context: 'Contexto',
     session: 'Sesión',
@@ -747,12 +814,20 @@ const ES: Words = {
   compactLoses: 'se pierden detalles: pide guardar lo importante en un archivo',
   statsFailed: 'no pude contar las estadísticas',
   savedNone: 'cero por ahora — aún no hay compactaciones',
-  savedSome: (usd, tokens, count) =>
-    `≈ $${usd} · ${tokens} tokens — ${count} ${pluralTwo(count, 'compactación', 'compactaciones')}, estimado`,
+  savedSome: (usd, tokens, count, pings = 0) =>
+    `≈ $${usd} · ${tokens} tokens — ` +
+    [
+      count > 0 ? `${count} ${pluralTwo(count, 'compactación', 'compactaciones')}` : '',
+      pings > 0 ? `${pings} ${pluralTwo(pings, 'ping', 'pings')}` : '',
+      'estimado',
+    ]
+      .filter(part => part !== '')
+      .join(', '),
   savingsNone: 'aún nada: sesiones cortas o no te alejaste',
   savingsSome: 'compactar con la caché caliente sale más barato',
+  savingsWarm: 'solo pings: mantuve la caché caliente en tu ausencia',
   savingsWhose: 'cuento las mías y las de Claude Code en tu ausencia',
-  savingsHow: 'lo que no se releyó ni reescribió, menos el costo de compactar',
+  savingsHow: 'lo que no se releyó ni reescribió, menos compactar y pings',
   savingsPrices: 'a precios de la API, estimación, no factura',
   savingsTag: 'ahorro',
   savingsTitle: usd => `compactar ahorró ≈ $${usd}`,
@@ -779,13 +854,16 @@ const ES: Words = {
   labelDaily: 'consejo del día',
   compactFailed: 'no pude compactar, escribe /compact tú',
   description:
-    'Token-chan: muestra un consejo para ahorrar tokens (stats — estadísticas de la sesión; saved — cuánto ahorró compactar; chart, chart 14 — gráfico: cuánto se gastaría sin compactar y cuánto se gastó; nocompact, autocompact — no compactar o volver a compactar la charla yo sola antes de que se enfríe la caché; hide — ocultarme; mini, full — corta o completa; neko, term — skin; v, h — cinta línea por línea o corrida; big, stale — ejemplos; nyan — neko mimi mode; fine, blocks, auto — estilo del dibujo (auto — según la terminal); photo — prueba de imágenes; lang en, ru, es, ja, zh — idioma)',
+    'Token-chan: muestra un consejo para ahorrar tokens (stats — estadísticas de la sesión; saved — cuánto ahorró compactar; chart, chart 14 — gráfico: cuánto se gastaría sin compactar y cuánto se gastó; nocompact, autocompact — no compactar o volver a compactar la charla yo sola antes de que se enfríe la caché; warm, nowarm — en tu ausencia, mantener la caché caliente con pings o compactar; hide — ocultarme; mini, full — corta o completa; neko, term — skin; v, h — cinta línea por línea o corrida; big, stale — ejemplos; nyan — neko mimi mode; fine, blocks, auto — estilo del dibujo (auto — según la terminal); photo — prueba de imágenes; lang en, ru, es, ja, zh — idioma)',
   replyHide: `${ES_NAME} se escondió (=^-^=)ノ`,
   replySaved: `${ES_NAME}: esto ahorró compactar`,
   replyChart: span => `${ES_NAME}: dibujo lo que ahorró compactar en ${ES.days(span)}`,
   replyAutoOn: k =>
     `${ES_NAME}: si te vas y Claude Code no compacta la charla por sí solo, la compacto yo mientras la caché está caliente (desde ${k} mil tokens, caché de una hora)`,
   replyAutoOff: `${ES_NAME}: en esta pestaña no compacto sola. Para volver: /token-chan autocompact`,
+  replyWarmOn: (minutes, most) =>
+    `${ES_NAME}: en tu ausencia haré ping a la caché ${minutes} min antes de que se enfríe, hasta ${most} veces seguidas; cada ping cuesta un poco. Apagar: /token-chan nowarm`,
+  replyWarmOff: `${ES_NAME}: sin más pings; en tu ausencia la charla se compacta. Encender: /token-chan warm`,
   replyNyan: `${ES_NAME}: neko mimi mode!`,
   replyLimitAsk: (big, stale, min, max) =>
     `${ES_NAME}: ahora la sesión pesada es desde ${big} mil y la caché fría desde ${stale} mil. Para cambiar: /token-chan limit 200 100 (miles de tokens, de ${min} a ${max})`,
@@ -817,6 +895,7 @@ const ES: Words = {
   ],
   photoAlt: '[esta terminal no dibuja imágenes]',
   compactedTitle: '¡bien hecho, senpai! Amasadito~',
+  compactedAlready: `${ES_NAME} ya compactó esta charla en tu ausencia.`,
   compactedLines: ['Charla compactada, la cola quedó más corta.', 'Los tokens te dan las gracias.'],
   agentTitle: '¡yupi, hacemos un agente! Amasadito~',
   agentLines: ['Claude busca rutinas en el proyecto.', 'La lista llegará al chat.'],
@@ -836,6 +915,7 @@ const ES: Words = {
     `Aviso «${strictness}»: tamaño desde ${big} mil tokens.`,
     'Estricto 100 · normal 150 · suave 250 mil.',
     `Tu número: /token-chan limit ${big} ${stale}`,
+    'Caché «calentar»: pings en tu ausencia, de pago.',
   ],
   offer: '¿Te hago un agente con un modelo más simple?',
   buttons: {
@@ -856,6 +936,7 @@ const ES: Words = {
     limit: 'Cambiar el umbral de sesión pesada',
     map: 'Mostrar el mapa del menú',
     lang: 'Cambiar idioma',
+    warm: 'En tu ausencia: mantener la caché caliente o compactar',
   },
   daysLabel: days => `Últimos ${days} días`,
   daysFace: days => `${days} días`,
@@ -865,6 +946,7 @@ const ES: Words = {
   limitFace: strictness => `Aviso: ${strictness}`,
   mapFace: isOn => `Mapa: ${isOn ? 'sí' : 'no'}`,
   langFace: code => `Idioma: ${code}`,
+  warmFace: isOn => `Caché: ${isOn ? 'calentar' : 'compactar'}`,
   actLabel: face => `Hacerlo ahora: ${face}`,
   actFace: face => `✓ Hacerlo ahora: ${face}`,
   actFailed: face => `no funcionó, escribe ${face} tú`,
@@ -879,6 +961,7 @@ const ES: Words = {
     settings: '☼ Ajustes',
     settingsList: 'skin · vista · cinta · aviso · mapa',
     language: 'idioma',
+    cache: 'caché',
     actions: 'consejo · compactar · agente · cerrar',
   },
   crumbs: {
@@ -998,6 +1081,15 @@ const JA: Words = {
   idleShout: 'Claude Code が片づけてくれたよ！',
   idleTitle: 'Claude Code が会話を圧縮したよ',
   idleCounted: face => `節約できた分は「${face}」に数えるね。`,
+  warmTag: 'キャッシュ保温',
+  warmShout: 'キャッシュを温めておいたよ！',
+  warmTitle: 'キャッシュを温めておいたよ',
+  warmPings: (count, usd) => `保温 ${count}${pluralOne(count, '回')} ≈ $${usd}。`,
+  warmRewrite: usd => `全部書き直すと ≈ $${usd} かかるところ。`,
+  warmCounted: face => `差額は「${face}」に数えるね。`,
+  warmMoot: 'どのみちキャッシュは冷めなかったよ。',
+  warmLost: 'それでもキャッシュは冷めちゃった。',
+  wokePings: (count, usd) => `その前に保温 ${count}${pluralOne(count, '回')} ≈ $${usd}。`,
   rows: {
     context: 'コンテキスト',
     session: 'セッション',
@@ -1033,11 +1125,20 @@ const JA: Words = {
   compactLoses: '圧縮で細部は消える：大事なことは先にファイルに保存して',
   statsFailed: '統計を数えられなかった',
   savedNone: 'まだゼロ — 数えた圧縮はまだないよ',
-  savedSome: (usd, tokens, count) => `≈ $${usd} · ${tokens} トークン — 圧縮 ${count}${pluralOne(count, '回')}、推定`,
+  savedSome: (usd, tokens, count, pings = 0) =>
+    `≈ $${usd} · ${tokens} トークン — ` +
+    [
+      count > 0 ? `圧縮 ${count}${pluralOne(count, '回')}` : '',
+      pings > 0 ? `保温 ${pings}${pluralOne(pings, '回')}` : '',
+      '推定',
+    ]
+      .filter(part => part !== '')
+      .join('、'),
   savingsNone: 'まだなし：セッションが短いか、席を外さなかった',
   savingsSome: 'キャッシュが冷める前の圧縮 — そのほうが安い',
+  savingsWarm: 'ping のみ：不在中にキャッシュを保温した',
   savingsWhose: 'わたしの圧縮と、不在中の Claude Code の圧縮',
-  savingsHow: '読み直し・書き直しせずに済んだ分から、圧縮の費用を引いた額',
+  savingsHow: '読み直し・書き直しが省けた分から、圧縮と保温の費用を引いた額',
   savingsPrices: 'API 価格での推定、請求額ではありません',
   savingsTag: '節約',
   savingsTitle: usd => `圧縮で ≈ $${usd} 節約`,
@@ -1064,13 +1165,16 @@ const JA: Words = {
   labelDaily: '今日のヒント',
   compactFailed: '圧縮できなかった。/compact を自分で入力してね',
   description:
-    'トークンちゃん：トークン節約のヒントを表示（stats — セッションの統計; saved — 圧縮で節約できた額; chart, chart 14 — グラフ：圧縮しなかった場合と、実際に使った額; nocompact, autocompact — キャッシュが冷める前の自動圧縮を止める・再開する; hide — 隠す; mini, full — 小さく・フル表示; neko, term — スキン; v, h — テロップを1行ずつ・流れる帯で; big, stale — 例; nyan — neko mimi mode; fine, blocks, auto — 描画スタイル、auto はターミナル次第; photo — 画像の確認; lang en, ru, es, ja, zh — 言語）',
+    'トークンちゃん：トークン節約のヒントを表示（stats — セッションの統計; saved — 圧縮で節約できた額; chart, chart 14 — グラフ：圧縮しなかった場合と、実際に使った額; nocompact, autocompact — キャッシュが冷める前の自動圧縮を止める・再開する; warm, nowarm — 不在中、ping でキャッシュを保温するか圧縮するか; hide — 隠す; mini, full — 小さく・フル表示; neko, term — スキン; v, h — テロップを1行ずつ・流れる帯で; big, stale — 例; nyan — neko mimi mode; fine, blocks, auto — 描画スタイル、auto はターミナル次第; photo — 画像の確認; lang en, ru, es, ja, zh — 言語）',
   replyHide: `${JA_NAME}、かくれるね (=^-^=)ノ`,
   replySaved: `${JA_NAME}：圧縮で節約できた額はこちら`,
   replyChart: span => `${JA_NAME}：${JA.days(span)}で圧縮が節約した分をグラフにするね`,
   replyAutoOn: k =>
     `${JA_NAME}：席を外して Claude Code が自分で圧縮しないときは、キャッシュが温かいうちにわたしが会話を圧縮するね（${k}K トークンから、1時間キャッシュのとき）`,
   replyAutoOff: `${JA_NAME}：このタブでは自分で圧縮しないよ。戻すには：/token-chan autocompact`,
+  replyWarmOn: (minutes, most) =>
+    `${JA_NAME}：不在中はキャッシュが冷める ${minutes} 分前に ping して保温するね。続けて最大 ${most} 回、1回ごとに少し費用がかかるよ。止めるには：/token-chan nowarm`,
+  replyWarmOff: `${JA_NAME}：もう保温しないよ。不在中は会話を圧縮するね。オンにするには：/token-chan warm`,
   replyNyan: `${JA_NAME}：neko mimi mode!`,
   replyLimitAsk: (big, stale, min, max) =>
     `${JA_NAME}：今は重いセッションが ${big}K から、冷めたキャッシュが ${stale}K から。変えるには：/token-chan limit 200 100（千トークン単位、${min}〜${max}）`,
@@ -1099,6 +1203,7 @@ const JA: Words = {
   photoLines: ['左に目のあるピンクの玉 → 画像が使える。', '左に灰色の文字 → 使えないので、マスで描くね。'],
   photoAlt: '[このターミナルは画像を描けません]',
   compactedTitle: 'えらいよ、せんぱい！ふみふみ〜',
+  compactedAlready: `${JA_NAME}が不在中にもう圧縮したよ。`,
   compactedLines: ['会話を圧縮して、しっぽが短くなったよ。', 'トークンたちが、ありがとうって。'],
   agentTitle: 'やった、エージェントを作ろう！ふみ〜',
   agentLines: ['Claude がプロジェクトのルーチンを探し中。', 'リストはチャットに届くよ。'],
@@ -1114,6 +1219,7 @@ const JA: Words = {
     `警告「${strictness}」：${big}K トークンから注意。`,
     '厳しめ 100 · ふつう 150 · ゆるめ 250K。',
     `自分で決める：/token-chan limit ${big} ${stale}`,
+    'キャッシュ「保温」：不在中に ping、有料。',
   ],
   offer: '軽いモデルでエージェントを作ろうか？',
   buttons: {
@@ -1134,6 +1240,7 @@ const JA: Words = {
     limit: '重いセッションの基準を変える',
     map: 'メニューの地図を表示',
     lang: '言語を変える',
+    warm: '不在中：キャッシュを保温するか、圧縮するか',
   },
   daysLabel: days => `直近${days}日間`,
   daysFace: days => `${days}日間`,
@@ -1143,6 +1250,7 @@ const JA: Words = {
   limitFace: strictness => `警告: ${strictness}`,
   mapFace: isOn => `地図: ${isOn ? 'オン' : 'オフ'}`,
   langFace: code => `言語: ${code}`,
+  warmFace: isOn => `キャッシュ: ${isOn ? '保温' : '圧縮'}`,
   actLabel: face => `今すぐ実行：${face}`,
   actFace: face => `✓ 今すぐ: ${face}`,
   actFailed: face => `うまくいかなかった。${face} を自分で入力してね`,
@@ -1157,6 +1265,7 @@ const JA: Words = {
     settings: '☼ 設定',
     settingsList: 'スキン · 表示 · 流れ · 警告 · 地図',
     language: '言語',
+    cache: 'キャッシュ',
     actions: 'ヒント · 圧縮 · エージェント · 隠す',
   },
   crumbs: {
@@ -1256,6 +1365,15 @@ const ZH: Words = {
   idleShout: 'Claude Code 帮你收拾好啦！',
   idleTitle: '你不在时，Claude Code 压缩了对话',
   idleCounted: face => `省下的部分我算进「${face}」了。`,
+  warmTag: '缓存保温',
+  warmShout: '我帮你给缓存保温啦！',
+  warmTitle: '你不在时，我给缓存保温了',
+  warmPings: (count, usd) => `保温 ${count} ${pluralOne(count, '次')} ≈ $${usd}。`,
+  warmRewrite: usd => `全部重写要花 ≈ $${usd}。`,
+  warmCounted: face => `差额我算进「${face}」了。`,
+  warmMoot: '其实缓存本来也不会凉。',
+  warmLost: '缓存还是凉了。',
+  wokePings: (count, usd) => `在那之前保温 ${count} ${pluralOne(count, '次')} ≈ $${usd}。`,
   rows: {
     context: '上下文',
     session: '会话',
@@ -1291,11 +1409,20 @@ const ZH: Words = {
   compactLoses: '压缩会丢细节：重要的内容先让它存到文件里',
   statsFailed: '统计没算出来',
   savedNone: '目前为零 — 还没有算进的压缩',
-  savedSome: (usd, tokens, count) => `≈ $${usd} · ${tokens} token — 压缩 ${count} ${pluralOne(count, '次')}，估算`,
+  savedSome: (usd, tokens, count, pings = 0) =>
+    `≈ $${usd} · ${tokens} token — ` +
+    [
+      count > 0 ? `压缩 ${count} ${pluralOne(count, '次')}` : '',
+      pings > 0 ? `保温 ${pings} ${pluralOne(pings, '次')}` : '',
+      '估算',
+    ]
+      .filter(part => part !== '')
+      .join('，'),
   savingsNone: '还没有：会话都很短，或者你没离开过',
   savingsSome: '缓存变凉前压缩 — 这样更便宜',
+  savingsWarm: '只有 ping：你不在时我给缓存保温',
   savingsWhose: '包括我的压缩和你不在时 Claude Code 的压缩',
-  savingsHow: '省下的重读和重写，减去压缩本身的花费',
+  savingsHow: '省下的重读和重写，减去压缩和保温的花费',
   savingsPrices: '按 API 价格估算，不是账单',
   savingsTag: '节省',
   savingsTitle: usd => `压缩省下 ≈ $${usd}`,
@@ -1321,13 +1448,16 @@ const ZH: Words = {
   labelDaily: '每日小贴士',
   compactFailed: '没压缩成，请自己输入 /compact',
   description:
-    'Token酱：显示省 token 小贴士（stats — 会话统计; saved — 压缩省下了多少; chart, chart 14 — 图表：不压缩会花多少、实际花了多少; nocompact, autocompact — 停止或恢复在缓存变凉前自动压缩对话; hide — 隐藏; mini, full — 迷你或完整; neko, term — 皮肤; v, h — 字幕逐行或横向滚动; big, stale — 示例; nyan — neko mimi mode; fine, blocks, auto — 绘制风格，auto 按终端自动选; photo — 图片检测; lang en, ru, es, ja, zh — 语言）',
+    'Token酱：显示省 token 小贴士（stats — 会话统计; saved — 压缩省下了多少; chart, chart 14 — 图表：不压缩会花多少、实际花了多少; nocompact, autocompact — 停止或恢复在缓存变凉前自动压缩对话; warm, nowarm — 你不在时，用 ping 给缓存保温，还是压缩; hide — 隐藏; mini, full — 迷你或完整; neko, term — 皮肤; v, h — 字幕逐行或横向滚动; big, stale — 示例; nyan — neko mimi mode; fine, blocks, auto — 绘制风格，auto 按终端自动选; photo — 图片检测; lang en, ru, es, ja, zh — 语言）',
   replyHide: `${ZH_NAME}躲起来啦 (=^-^=)ノ`,
   replySaved: `${ZH_NAME}：这是压缩省下的`,
   replyChart: span => `${ZH_NAME}：正在画最近 ${ZH.days(span)}压缩省下的`,
   replyAutoOn: k =>
     `${ZH_NAME}：你离开时，如果 Claude Code 不会自己压缩，我会趁缓存还热压缩对话（${k}K token 起，1 小时缓存）`,
   replyAutoOff: `${ZH_NAME}：这个标签页里我不再自己压缩。恢复：/token-chan autocompact`,
+  replyWarmOn: (minutes, most) =>
+    `${ZH_NAME}：你不在时，我会在缓存变凉前 ${minutes} 分钟 ping 一下给它保温，最多连续 ${most} 次；每次都要花一点钱。关闭：/token-chan nowarm`,
+  replyWarmOff: `${ZH_NAME}：不再保温了；你不在时会压缩对话。开启：/token-chan warm`,
   replyNyan: `${ZH_NAME}：neko mimi mode!`,
   replyLimitAsk: (big, stale, min, max) =>
     `${ZH_NAME}：现在大会话从 ${big}K 起，凉缓存从 ${stale}K 起。修改：/token-chan limit 200 100（单位是千 token，${min} 到 ${max}）`,
@@ -1356,6 +1486,7 @@ const ZH: Words = {
   photoLines: ['左边是带眼睛的粉色小球 → 能显示图片。', '左边是灰色文字 → 不能，我用格子画。'],
   photoAlt: '[这个终端不能显示图片]',
   compactedTitle: '干得好，前辈！踩踩奶～',
+  compactedAlready: `${ZH_NAME}已经在你不在时压缩过这段对话了。`,
   compactedLines: ['对话压缩好了，尾巴变短了。', 'token 们说谢谢你。'],
   agentTitle: '耶，来做代理吧！踩踩～',
   agentLines: ['Claude 正在项目里找例行工作。', '清单会发到聊天里。'],
@@ -1371,6 +1502,7 @@ const ZH: Words = {
     `提醒“${strictness}”：会话从 ${big}K token 起算大。`,
     '严格 100 · 普通 150 · 宽松 250K。',
     `自定义：/token-chan limit ${big} ${stale}`,
+    '缓存“保温”：你不在时 ping 它，要花钱。',
   ],
   offer: '要我用简单点的模型做个代理吗？',
   buttons: {
@@ -1391,6 +1523,7 @@ const ZH: Words = {
     limit: '修改大会话的阈值',
     map: '显示菜单地图',
     lang: '切换语言',
+    warm: '你不在时：给缓存保温，还是压缩',
   },
   daysLabel: days => `最近 ${days} 天`,
   daysFace: days => `${days} 天`,
@@ -1400,6 +1533,7 @@ const ZH: Words = {
   limitFace: strictness => `提醒: ${strictness}`,
   mapFace: isOn => `地图: ${isOn ? '开' : '关'}`,
   langFace: code => `语言: ${code}`,
+  warmFace: isOn => `缓存: ${isOn ? '保温' : '压缩'}`,
   actLabel: face => `立即执行：${face}`,
   actFace: face => `✓ 立即执行: ${face}`,
   actFailed: face => `没成功，请自己输入 ${face}`,
@@ -1414,6 +1548,7 @@ const ZH: Words = {
     settings: '☼ 设置',
     settingsList: '皮肤 · 尺寸 · 滚动 · 提醒 · 地图',
     language: '语言',
+    cache: '缓存',
     actions: '小贴士 · 压缩 · 代理 · 隐藏',
   },
   crumbs: {
