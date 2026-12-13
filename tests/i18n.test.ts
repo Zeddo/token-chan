@@ -336,8 +336,8 @@ test('every entry of the dictionary is there and has words, in all five language
 
   // Japanese and Chinese have one form for every count.
   expect([0, 1, 2, 5].map(count => pluralOne(count, '回'))).toEqual(['回', '回', '回', '回'])
-  expect(WORDS.ja.savedSome('0.97', WORDS.ja.kilo(256), 1)).toBe('≈ $0.97 · 256K トークン — わたしの圧縮 1回、推定')
-  expect(WORDS.zh.savedSome('0.97', WORDS.zh.kilo(256), 2)).toBe('≈ $0.97 · 256K token — 我压缩了 2 次，估算')
+  expect(WORDS.ja.savedSome('0.97', WORDS.ja.kilo(256), 1)).toBe('≈ $0.97 · 256K トークン — 圧縮 1回、推定')
+  expect(WORDS.zh.savedSome('0.97', WORDS.zh.kilo(256), 2)).toBe('≈ $0.97 · 256K token — 压缩 2 次，估算')
   expect([WORDS.ja.days(1), WORDS.ja.days(30), WORDS.zh.days(1), WORDS.zh.days(30)]).toEqual([
     '1日間',
     '30日間',
@@ -367,9 +367,19 @@ test('every entry of the dictionary is there and has words, in all five language
     'сжатий',
   ])
   expect([0, 1, 2].map(count => pluralTwo(count, 'day', 'days'))).toEqual(['days', 'day', 'days'])
-  expect(WORDS.en.savedSome('0.97', WORDS.en.kilo(256), 1)).toBe('≈ $0.97 · 256k tokens — 1 compaction of mine, estimate')
-  expect(WORDS.es.savedSome('0.97', WORDS.es.kilo(256), 2)).toBe('≈ $0.97 · 256 mil tokens — 2 compactaciones mías, estimado')
-  expect(WORDS.ru.savedSome('0.97', WORDS.ru.kilo(256), 1)).toBe('≈ $0.97 · 256 тыс. токенов — 1 сжатие Токен-тян, оценка')
+  expect(WORDS.en.savedSome('0.97', WORDS.en.kilo(256), 1)).toBe('≈ $0.97 · 256k tokens — 1 compaction, estimate')
+  expect(WORDS.es.savedSome('0.97', WORDS.es.kilo(256), 2)).toBe('≈ $0.97 · 256 mil tokens — 2 compactaciones, estimado')
+  expect(WORDS.ru.savedSome('0.97', WORDS.ru.kilo(256), 1)).toBe('≈ $0.97 · 256 тыс. токенов — 1 сжатие, оценка')
+
+  // «♡ Saved» counts Claude Code's compactions while the person is away
+  // too: no word of it says they are hers alone.
+  for (const lang of LANGS) {
+    const w = WORDS[lang]
+
+    expect(w.savingsWhose).toContain('Claude Code')
+    expect(w.idleTitle).toContain('Claude Code')
+    expect(w.idleCounted(w.buttons.saved.face)).toContain(w.buttons.saved.face)
+  }
   expect([WORDS.en.days(1), WORDS.es.days(1), WORDS.ru.days(1)]).toEqual(['1 day', '1 día', '1 дн.'])
 })
 
@@ -423,11 +433,22 @@ test('in every language the map, the way, the chart, the row names, her calls an
     }
 
     // Her call: the call word, then the shout, on one plate.
-    for (const tail of [...Object.values(w.shouts).flat(), w.fallbackShout, w.wokeShout]) {
+    for (const tail of [...Object.values(w.shouts).flat(), w.fallbackShout, w.wokeShout, w.idleShout]) {
       fits(lang, ` ${w.call} ${tail} `, SHOUT_COLUMNS)
     }
 
     fits(lang, w.callStretched, SHOUT_COLUMNS)
+
+    // Back after Claude Code compacted while they were away: the title beside
+    // her name, its lines and the rule's word within the message.
+    fits(lang, `${w.name} ♡ ${w.idleTitle}`, TEXT_COLUMNS)
+    fits(lang, w.wokeWas(1000, 30), TEXT_COLUMNS)
+    fits(lang, w.idleCounted(w.buttons.saved.face), TEXT_COLUMNS)
+    fits(lang, `── ♡ ${w.idleTag} `, TEXT_COLUMNS)
+
+    // «♡ Saved»'s line of whose compactions it counts, on one row: the mark,
+    // the names' column and its rule take their cells first.
+    fits(lang, w.savingsWhose, STATS_COLUMNS - 4 - (['en', 'ru', 'es'].includes(lang) ? NAME_COLUMNS : NAME_MAX_COLUMNS))
 
     // Her tips: the title beside her name, each line within the message.
     for (const one of w.tips) {

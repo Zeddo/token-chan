@@ -82,9 +82,9 @@ test('the map marks where the person is while the menu is walked, and not on her
   expect((await ui.find({ type: 'Text', text: /меню › статистика: за сколько\?/ }))?.text).toContain('──')
 
   await ui.press({ key: 'saved' })
-  expect((await ui.find({ type: 'Text', text: /♡ Сэкономила ◀/ }))?.text).toContain('└')
+  expect((await ui.find({ type: 'Text', text: /♡ Экономия ◀/ }))?.text).toContain('└')
   expect(await ui.find({ type: 'Text', text: /≡ Статистика ◀/ })).toBe(undefined)
-  expect((await ui.find({ type: 'Text', text: /меню › статистика › сэкономила/ }))?.text).toContain('──')
+  expect((await ui.find({ type: 'Text', text: /меню › статистика › экономия/ }))?.text).toContain('──')
 
   // «← Назад» from a statistic goes one step up, to the statistics' choice.
   await ui.press({ key: 'back' })
@@ -93,7 +93,7 @@ test('the map marks where the person is while the menu is walked, and not on her
   // And from there home: her tip again, the map gone.
   await ui.press({ key: 'back' })
   expect(await ui.find({ type: 'Text', text: /♡ меню/ })).toBe(undefined)
-  expect(await ui.find({ type: 'Text', text: /сэкономила/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /♡ Экономия ◀|статистика › экономия/ })).toBe(undefined)
   expect((await ui.find({ type: 'Button', key: 'stats' }))?.props.hotkey).toBe('1')
   await ui.unmount()
 })
@@ -162,7 +162,7 @@ test('each place is marked once, the way to it lit, and the map is narrow enough
     expect(widthOf(rows)).toBeLessThan(40)
   }
 
-  // On «♡ Сэкономила» the root and «Статистика» are the way there.
+  // On «♡ Экономия» the root and «Статистика» are the way there.
   const way = mapOf('saved', 'ru')
     .flat()
     .filter(one => one.tone === 'way')

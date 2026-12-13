@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, SessionCompactResult, SessionUsage } from 'claude-code'
+import type { EngineInterface, Register, SessionCompacted, SessionCompactResult, SessionUsage } from 'claude-code'
 
 import type { Anim, Chart, Lang, Mood, Note, Saved, Size, Skin, Slept, Style, Ticker } from '../types'
 import { asChart, drawChart } from './chart'
@@ -27,6 +27,16 @@ const AUTO_COMPACT_TOKENS = 100 * K
 // How long before the cache's end she does it: the summary is written while
 // the cache still answers, so the conversation is read at the cheap price.
 const BEFORE_COLD_MS = 3 * MINUTE
+// Claude Code compacts a long conversation itself while the person is away
+// (its idle compaction), shortly before the one-hour cache expires: from this
+// size, unless CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS names another, never below
+// the least it takes. Below that size she still does it herself.
+const IDLE_COMPACT_TOKENS = 200 * K
+const IDLE_COMPACT_LEAST_TOKENS = 100 * K
+// An `auto` compaction that comes this long after the conversation's last
+// request, with no turn running or asked for, is Claude Code's while the
+// person is away; the one at its threshold comes inside a turn.
+const AWAY_MS = 30 * MINUTE
 // A press of «Сжать» while Claude answers waits for the turn's end and this.
 const AFTER_TURN_MS = 2 * K
 const BIG_REPEAT_MS = 45 * MINUTE
@@ -52,7 +62,8 @@ const MODEL_NOTE = (k: number): string =>
 
 // What every compaction's summary is told to keep, whoever starts it: the
 // person's /compact (after their own words), Claude Code at its threshold or
-// after a pause, or she herself.
+// while the person is away (the summary it writes ahead of time included), or
+// she herself.
 const KEEP =
   'Token-chan asks the summary to keep: every decision the owner made and why; ' +
   'the absolute paths of files created or changed; open tasks and the very next step; ' +
@@ -92,11 +103,13 @@ const staleK = atom({ plugin: 'token-chan', key: 'staleK' } as const, STALE_TOKE
 const BIG_KEY = 'bigK'
 const STALE_KEY = 'staleK'
 // Her own compaction before the cache goes cold: on unless the person says
-// `/token-chan nocompact` in this session. What she did is kept to tell.
+// `/token-chan nocompact` in this session. What was done while the person
+// was away, hers or Claude Code's, is kept to tell.
 const autoCompact = atom({ plugin: 'token-chan', key: 'autoCompact' } as const, true)
 const slept = atom({ plugin: 'token-chan', key: 'slept' } as const, null)
-// What her compactions saved: this session's in its state, every day's in the
-// store under this key, as a record by calendar day.
+// What the counted compactions saved, hers and Claude Code's while the person
+// is away: this session's in its state, every day's in the store under this
+// key, as a record by calendar day.
 const NO_SAVING: Saved = { usd: 0, tokens: 0, count: 0 }
 const savedSession = atom({ plugin: 'token-chan', key: 'savedSession' } as const, NO_SAVING)
 const SAVED_KEY = 'savedDays'
@@ -154,7 +167,7 @@ const STATS_SHOWN_MS = 60 * K
 // The statistics are drawn wider, and their names take this many cells.
 const STATS_COLUMNS = 66
 const NAME_COLUMNS = 9
-// «♡ Сэкономила»'s chart: this many days unless `/token-chan chart 14` says
+// «♡ Экономия»'s chart: this many days unless `/token-chan chart 14` says
 // otherwise, and this many rows of dots above its dates and legend.
 const CHART_DAYS = 30
 const CHART_MIN_DAYS = 2
@@ -463,11 +476,24 @@ const stale = (w: Words, k: number, idleMs: number | undefined): Note => {
   }
 }
 
-// What she tells the person back from a pause: she compacted the
-// conversation while they were away, and how much smaller it is.
+// What she tells the person back from a pause: the conversation was
+// compacted while they were away, by her or by Claude Code, and how much
+// smaller it is. Claude Code says in the transcript that it did; she adds
+// the sizes and that its saving is counted with hers.
 const woke = (w: Words, away: Slept): Note => {
   const before = Math.round(away.before / K)
   const after = away.after === undefined ? undefined : Math.round(away.after / K)
+
+  if (away.by === 'claude') {
+    return {
+      mood: 'daily',
+      anim: 'squish',
+      tag: w.idleTag,
+      shout: w.idleShout,
+      title: `${w.name} ♡ ${w.idleTitle}`,
+      lines: [w.wokeWas(before, after), w.idleCounted(w.buttons.saved.face)],
+    }
+  }
 
   return {
     mood: 'daily',
@@ -583,9 +609,9 @@ const stats = (w: Words, usage: SessionUsage, now: number, limits: Limits, saved
   }
 }
 
-// What her compactions saved, in one row's words: the figure, then after
-// « — » what it is. The count's word («сжатие», «сжатия», «сжатий») is
-// i18n.ts's plural.
+// What the counted compactions saved, in one row's words: the figure, then
+// after « — » what it is. Counted are hers and Claude Code's while the person
+// is away. The count's word («сжатие», «сжатия», «сжатий») is i18n.ts's plural.
 const savedLine = (w: Words, saved: Saved): string =>
   saved.count === 0 ? w.savedNone : w.savedSome(saved.usd.toFixed(2), amount(w, saved.tokens), saved.count)
 
@@ -619,8 +645,9 @@ const lastDays = (days: Record<string, Saved>, count: number, now: number): Save
   return sum
 }
 
-// «♡ Сэкономила»: what her compactions saved, by span, and how it is counted;
-// with a chart, it is drawn above the table.
+// «♡ Экономия»: what compacting before the cache went cold saved, hers and
+// Claude Code's, by span, and how it is counted; with a chart, it is drawn
+// above the table.
 const savingsNote = (w: Words, days: Record<string, Saved>, session: Saved, now: number, chart?: Chart): Note => {
   const all = Object.values(days).reduce(plus, NO_SAVING)
   const table: Row[] = [
@@ -630,6 +657,7 @@ const savingsNote = (w: Words, days: Record<string, Saved>, session: Saved, now:
     [w.rows.month, savedLine(w, lastDays(days, 30, now))],
     [w.rows.total, savedLine(w, all)],
     [w.rows.verdict, all.count === 0 ? w.savingsNone : w.savingsSome],
+    ['', w.savingsWhose],
     ['', w.savingsHow],
     ['', w.savingsPrices],
   ]
@@ -766,9 +794,9 @@ async function ledgerIfAny($: EngineInterface): Promise<Ledger | undefined> {
 }
 
 // The chart of the last `span` days, today included, oldest first: what the
-// ledger says was spent each day, and what her compactions saved. The days
-// step by the calendar, not by 24 hours, so a change of the clocks neither
-// repeats nor skips one; a day missing from either record counts 0.
+// ledger says was spent each day, and what the counted compactions saved. The
+// days step by the calendar, not by 24 hours, so a change of the clocks
+// neither repeats nor skips one; a day missing from either record counts 0.
 const chartOf = (ledger: Ledger | undefined, saved: Record<string, Saved>, now: number, span: number): Chart => {
   const today = new Date(now)
   const days = Array.from({ length: span }, (_, at) =>
@@ -783,7 +811,7 @@ const chartOf = (ledger: Ledger | undefined, saved: Record<string, Saved>, now: 
   }
 }
 
-// «♡ Сэкономила», from the menu, `/token-chan saved` or `/token-chan chart`:
+// «♡ Экономия», from the menu, `/token-chan saved` or `/token-chan chart`:
 // what is owed is kept first, so the figures include the last requests. The
 // note shows at once, its chart's spending as the last scan of the journals
 // left it; then the journals are scanned again, as for the days' statistics,
@@ -813,7 +841,7 @@ async function showSavings($: EngineInterface, span = CHART_DAYS): Promise<void>
   void freshChart($, shownCount, span)
 }
 
-// The scan for «♡ Сэкономила»'s chart, which can take a minute the first
+// The scan for «♡ Экономия»'s chart, which can take a minute the first
 // time: the note waits for no one, and a scan that fails leaves it as drawn.
 async function freshChart($: EngineInterface, mine: number, span: number): Promise<void> {
   try {
@@ -841,7 +869,8 @@ async function freshChart($: EngineInterface, mine: number, span: number): Promi
 }
 
 // A model's prices per million tokens, from tools/prices.json (the scanner's
-// too): the longest name the model's id starts with, else the fallback.
+// too): the longest name the model's id starts with, else the fallback. A
+// cloud's prefix before `claude-` (`us.anthropic.`) is passed over.
 type Price = { input: number; output: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number }
 let prices: { models?: Record<string, Price>; fallback?: string } | undefined
 
@@ -855,8 +884,9 @@ async function priceOf($: EngineInterface, model: string | undefined): Promise<P
   }
 
   const models = prices?.models ?? {}
+  const bare = model === undefined || !model.includes('claude-') ? model : model.slice(model.indexOf('claude-'))
   const named = Object.keys(models)
-    .filter(id => model?.startsWith(id) === true)
+    .filter(id => bare?.startsWith(id) === true)
     .sort((a, b) => b.length - a.length)[0]
   const id = named ?? prices?.fallback
 
@@ -978,26 +1008,45 @@ function base64(bytes: Uint8Array): string {
   return parts.join('')
 }
 
-// Her own compaction. While the person is away the one-hour cache still holds
-// the conversation, and reading it from there is cheap; once it goes cold, the
-// next message pays for all of it again. So a few minutes before the cache's
-// end she compacts the conversation herself, and tells of it on their return.
-// The five-minute cache is left alone: a pause that short is no absence.
+// Compacting while the person is away. The one-hour cache still holds the
+// conversation, and reading it from there is cheap; once it goes cold, the
+// next message pays for all of it again. So shortly before the cache's end
+// the conversation is compacted, and on their return she tells of it.
+// Claude Code does this itself for a conversation past its threshold (its
+// idle compaction): there she leaves it to Claude Code, keeps her list in the
+// summary and counts what it saved. Where it will not (turned off, or a
+// conversation between her 100k and its threshold), she compacts three
+// minutes before the cache's end herself. The five-minute cache is left
+// alone: a pause that short is no absence, and Claude Code waits for none.
 let warmTimer: { cancel: () => void } | undefined
 // When the main conversation last ended a turn, and was last compacted: one
-// compaction per pause, whoever made it (Claude Code compacts after a pause too).
+// compaction per pause, whoever made it.
 let lastTurnAt = 0
 let lastCompactAt = 0
+// Whether a turn of the main conversation runs now, and when the person last
+// sent it a prompt: an `auto` compaction then is Claude Code's at its
+// threshold, not while they are away.
+let isTurnOn = false
+let askedAt = 0
 // Set while her own compaction runs: `away` (nobody is there to knead for) or
 // `press`; unset, a compaction is someone else's.
 let ownCompact: 'away' | 'press' | undefined
+// Where the session runs, from its start: Claude Code compacts while the
+// person is away only where a person is at the prompt, and in VS Code and the
+// desktop app only with its summaries written ahead of time.
+let isPersonHere = true
+let firstSurface: string | null = 'terminal'
+// What Claude Code's last summary written ahead of time (`precompute`) cost:
+// a compaction that reuses it reports no cost of its own.
+let precomputed: SessionCompacted['usage']
 
-// What her compactions save, an estimate at API prices. After hers, each
-// request of the main conversation reads `after` tokens where it would have
-// read `before`. The first one writes the new conversation to the cache, where
-// the old one would have been read, or, past `coldAt` (when the old cache
-// would have gone cold), written again whole. Her compaction's own price is
-// taken off at once. Someone else's compaction ends the count.
+// What compacting while the person is away saves, an estimate at API prices,
+// hers and Claude Code's alike; her «Сжать» is counted the same way. After a
+// compaction, each request of the main conversation reads `after` tokens where
+// it would have read `before`. The first one writes the new conversation to
+// the cache, where the old one would have been read, or, past `coldAt` (when
+// the old cache would have gone cold), written again whole. The compaction's
+// own price is taken off at once. A compaction not counted ends the count.
 type Episode = {
   before: number
   after: number
@@ -1020,7 +1069,8 @@ const PER_MILLION = 1_000_000
 const SUMMARY_GUESS = 8 * K
 const AFTER_GUESS = 30 * K
 
-// Her compaction is done: its price is taken off and the count begins.
+// A counted compaction is done, hers or Claude Code's while the person is
+// away: its price is taken off and the count begins.
 async function credit(
   $: EngineInterface,
   done: SessionCompactResult,
@@ -1063,7 +1113,7 @@ async function credit(
   await keep($)
 }
 
-// One request of the main conversation while her compaction counts.
+// One request of the main conversation while a compaction counts.
 function accrue(): void {
   if (episode === undefined) {
     return
@@ -1103,7 +1153,76 @@ let isCompactQueued = false
 const isIdle = async ($: EngineInterface): Promise<boolean> =>
   (await $.session.info()).state?.status === 'idle'
 
+// A variable that turns something on or off, read as Claude Code reads it.
+const isTruthy = (value: string | undefined): boolean =>
+  ['1', 'true', 'yes', 'on'].includes((value ?? '').trim().toLowerCase())
+// A setting turned off; absent, it is on, as in Claude Code.
+const isOff = (value: unknown): boolean => value === false || String(value).trim().toLowerCase() === 'false'
+
+// Whether Claude Code will compact this conversation itself while the person
+// is away, by its own rules: a person at the prompt; auto-compaction on (no
+// DISABLE_AUTO_COMPACT or DISABLE_COMPACT, `autoCompactEnabled` not false);
+// `idleCompaction` not false; in VS Code and the desktop app,
+// `precomputeCompactionEnabled` not false either; the conversation at its
+// threshold. The one-hour cache is the caller's to check: hers needs it too.
+// When the settings cannot be read, she does not count on it.
+async function claudeCompactsIdle($: EngineInterface, tokens: number): Promise<boolean> {
+  try {
+    if (!isPersonHere) {
+      return false
+    }
+
+    if (isTruthy(await $.env.get('DISABLE_AUTO_COMPACT')) || isTruthy(await $.env.get('DISABLE_COMPACT'))) {
+      return false
+    }
+
+    if (
+      isOff(await $.settings.read({ key: 'autoCompactEnabled' })) ||
+      isOff(await $.settings.read({ key: 'idleCompaction' }))
+    ) {
+      return false
+    }
+
+    if (
+      (firstSurface === 'vscode' || firstSurface === 'desktop') &&
+      isOff(await $.settings.read({ key: 'precomputeCompactionEnabled' }))
+    ) {
+      return false
+    }
+
+    // A positive whole number; below the least it takes, the least.
+    const named = (await $.env.get('CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS'))?.trim() ?? ''
+    const threshold = /^\d+$/.test(named) ? Math.max(IDLE_COMPACT_LEAST_TOKENS, Number(named)) : IDLE_COMPACT_TOKENS
+
+    return tokens >= threshold
+  } catch {
+    return false
+  }
+}
+
+// An `auto` compaction of the main conversation, about to run: Claude Code's
+// while the person is away, or the one at its threshold? Away: no turn runs
+// or was asked for since the last, and the last request on the one-hour cache
+// was half an hour back or more. What it may save is read now, before it runs.
+async function awayOf($: EngineInterface): Promise<{ tokens: number; cache: SessionUsage['promptCache'] } | undefined> {
+  if (isTurnOn || askedAt > lastTurnAt) {
+    return undefined
+  }
+
+  const usage = await $.session.usage()
+  const cache = usage.promptCache
+
+  if (cache?.ttl !== '1h' || cache.expiresAt === undefined) {
+    return undefined
+  }
+
+  const lastRequestAt = cache.expiresAt - TTL_MS['1h']
+
+  return (await $.clock.now()) - lastRequestAt >= AWAY_MS ? { tokens: usage.context.tokens ?? 0, cache } : undefined
+}
+
 // Sets her timer for the cache's current end; any older one is dropped.
+// None where Claude Code will compact while the person is away.
 async function arm($: EngineInterface): Promise<void> {
   warmTimer?.cancel()
   warmTimer = undefined
@@ -1114,13 +1233,15 @@ async function arm($: EngineInterface): Promise<void> {
 
   const usage = await $.session.usage()
   const cache = usage.promptCache
+  const tokens = usage.context.tokens ?? 0
 
   if (
     cache === undefined ||
     !cache.isWarm ||
     cache.ttl !== '1h' ||
     cache.expiresAt === undefined ||
-    (usage.context.tokens ?? 0) < AUTO_COMPACT_TOKENS
+    tokens < AUTO_COMPACT_TOKENS ||
+    (await claudeCompactsIdle($, tokens))
   ) {
     return
   }
@@ -1156,8 +1277,15 @@ async function squeeze($: EngineInterface): Promise<void> {
 
     const tokens = usage.context.tokens ?? 0
 
-    // Claude answering, an agent at work or a question waiting: not now.
-    if (cache === undefined || !cache.isWarm || tokens < AUTO_COMPACT_TOKENS || !(await isIdle($))) {
+    // Claude answering, an agent at work or a question waiting: not now. And
+    // not where Claude Code compacts it itself (a setting may have moved).
+    if (
+      cache === undefined ||
+      !cache.isWarm ||
+      tokens < AUTO_COMPACT_TOKENS ||
+      !(await isIdle($)) ||
+      (await claudeCompactsIdle($, tokens))
+    ) {
       return
     }
 
@@ -1244,6 +1372,10 @@ export const register: Register = on => {
   let isFaulted = false
 
   on('session.start', async ($, e, next) => {
+    // Whether Claude Code may compact while the person is away depends on it.
+    isPersonHere = e.isInteractive
+    firstSurface = e.surface
+
     // Her language first: the command's line is written in it.
     const keptLang = await $.store.get(LANG_KEY)
 
@@ -1315,7 +1447,7 @@ export const register: Register = on => {
       return { text: w.replySaved, isTextDisplayOnly: true }
     }
 
-    // `chart` or `chart 14`: «♡ Сэкономила», its chart over that many days.
+    // `chart` or `chart 14`: «♡ Экономия», its chart over that many days.
     if (arg === 'chart' || arg.startsWith('chart ')) {
       const asked = Math.round(Number(arg.split(/\s+/)[1]))
       const span = asked >= CHART_MIN_DAYS && asked <= CHART_MAX_DAYS ? asked : CHART_DAYS
@@ -1561,6 +1693,10 @@ export const register: Register = on => {
 
     try {
       const now = await $.clock.now()
+
+      // A turn is on its way: a compaction until it ends is none of an absence.
+      askedAt = now
+
       const usage = await $.session.usage()
       const tokens = usage.context.tokens ?? 0
       const k = Math.round(tokens / K)
@@ -1571,7 +1707,7 @@ export const register: Register = on => {
       const away = await read($, slept)
 
       if (away !== null) {
-        // Back from a pause she spent compacting: that comes first.
+        // Back from a pause the conversation was compacted in: that comes first.
         await update($, slept, () => null)
         shown = woke(w, away)
       } else if (cache !== undefined && !cache.isWarm && tokens >= limits.stale) {
@@ -1607,31 +1743,70 @@ export const register: Register = on => {
   })
 
   // Every compaction, whoever starts it, is told what the summary must keep;
-  // the person's own words after /compact come first. When the main
-  // conversation's compaction is done she kneads, unless nobody is there.
+  // the person's own words after /compact come first. That includes the
+  // summary Claude Code writes ahead of time (`precompute`), which its
+  // compaction while the person is away may install later. When the main
+  // conversation's compaction is done she kneads, unless nobody is there:
+  // then she tells of it on their return, and Claude Code's is counted in
+  // «♡ Экономия» as hers are.
   on('session.compact', async ($, e, next) => {
     const asked = e.instructions?.trim() ?? ''
     // Her own compactions bring the list already; it is never doubled.
     const instructions = asked.includes(KEEP) ? asked : asked === '' ? KEEP : `${asked}\n\n${KEEP}`
+    const isMain = e.agentId === undefined
+    let away: Awaited<ReturnType<typeof awayOf>> = undefined
+
+    // Claude Code's own while the person is away: what it saves is read first.
+    if (isMain && e.trigger === 'auto' && ownCompact === undefined) {
+      try {
+        away = await awayOf($)
+      } catch {
+        away = undefined
+      }
+    }
+
     const done = await next(instructions === e.instructions ? e : { ...e, instructions })
 
     try {
-      // `precompute` installs nothing; a subagent's compaction is its own.
-      if (done.skip === undefined && e.trigger !== 'precompute' && e.agentId === undefined) {
-        lastCompactAt = await $.clock.now()
+      // A summary written ahead of time installs nothing; its cost is kept for
+      // the compaction that may reuse it. A subagent's compaction is its own.
+      if (done.skip === undefined && isMain && e.trigger === 'precompute') {
+        precomputed = done.usage
+      }
+
+      if (done.skip === undefined && e.trigger !== 'precompute' && isMain) {
+        const now = await $.clock.now()
+
+        lastCompactAt = now
         warmTimer?.cancel()
         warmTimer = undefined
 
-        // Someone else's compaction: what follows is no longer hers to count.
+        // Someone else's compaction: what follows is no longer counted, unless
+        // it is Claude Code's while the person is away.
         if (ownCompact === undefined) {
           episode = undefined
         }
 
-        if (ownCompact !== 'away') {
+        if (away !== undefined) {
+          // Reused, the summary reports no cost: the one written ahead had it.
+          const paid = done.usage === undefined && precomputed !== undefined ? { ...done, usage: precomputed } : done
+
+          await credit($, paid, away.tokens, away.cache)
+
+          const told: Slept = { before: done.tokensBefore ?? away.tokens, at: now, by: 'claude' }
+
+          if (done.tokensAfter !== undefined) {
+            told.after = done.tokensAfter
+          }
+
+          await update($, slept, () => told)
+        } else if (ownCompact !== 'away') {
           const w = await wordsNow($)
 
           await show($, knead(w, w.compactedTitle, w.compactedLines))
         }
+
+        precomputed = undefined
       }
     } catch {
       // Her thanks never stand in a compaction's way.
@@ -1645,6 +1820,8 @@ export const register: Register = on => {
     const done = await next(e)
 
     if (e.agentId === undefined) {
+      isTurnOn = false
+
       try {
         lastTurnAt = await $.clock.now()
         await keep($)
@@ -1663,8 +1840,13 @@ export const register: Register = on => {
     return done
   })
 
-  // The first turn after her compaction: would the old cache have been cold?
+  // A turn of the main conversation begins. The first after a counted
+  // compaction: would the old cache have been cold?
   on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      isTurnOn = true
+    }
+
     if (e.agentId === undefined && episode !== undefined && episode.isCold === undefined) {
       try {
         episode.isCold = episode.coldAt !== undefined && (await $.clock.now()) >= episode.coldAt
@@ -1676,7 +1858,7 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Each request of the main conversation: its model, and what she saves on it.
+  // Each request of the main conversation: its model, and what is saved on it.
   // The step streams: its chunks pass through untouched.
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) {
@@ -2295,7 +2477,7 @@ export const register: Register = on => {
     const concludedAt = rows.findIndex(row => isVerdict(row[0]))
     const figures = concludedAt < 0 ? rows : rows.slice(0, concludedAt)
     const concluded = concludedAt < 0 ? [] : rows.slice(concludedAt)
-    // «♡ Сэкономила»'s chart, above its table. Braille dots are plain text, so
+    // «♡ Экономия»'s chart, above its table. Braille dots are plain text, so
     // the terminal, the desktop and VS Code draw it alike, in their monospaced
     // face, and a window too narrow cuts each row rather than breaking it; a
     // phone has no room for its width and keeps the table alone.

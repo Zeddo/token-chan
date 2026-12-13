@@ -7,7 +7,7 @@
 </p>
 <p align="center"><sub>由插件自己的代码逐帧绘制，和终端里显示的一样。</sub></p>
 
-一个 Claude Code 插件：住在提示符上方的可爱猫娘，帮你少花 token。会话变重、或者提示缓存凉了，她会告诉你；缓存过期之前，她会自己压缩对话，并用图表告诉你省下了多少。
+一个 Claude Code 插件：住在提示符上方的可爱猫娘，帮你少花 token。会话变重、或者提示缓存凉了，她会告诉你；在 Claude Code 不会自己压缩的地方，她会在缓存过期之前压缩对话，并用图表告诉你压缩省下了多少。
 
 她用终端自己的字符格画出来，而且会动。**她会说五种语言：默认英语，还有俄语、西班牙语、日语和中文。** 要切换到中文，输入 `/token-chan lang zh`。也可以用按钮：按“☼ Settings →”，再按“Language: EN”，直到显示 `ZH`（输入 `/token-chan lang en` 换回英语）。她会跨会话记住你的选择。
 
@@ -37,7 +37,11 @@ claude plugin install token-chan --marketplace Zeddo/token-chan
 
 ### 更新
 
-新版本会在 GitHub 这里发布。像这样的第三方插件市场默认不会自动更新。在 shell 里：
+新版本会在 GitHub 这里发布。像这样的第三方插件市场默认不会自动更新。
+
+**想让她自动更新**，只需开启一次自动更新：在会话里输入 `/plugin`，打开 **Marketplaces** 标签页，选中 `token-chan`，打开 auto-update。之后新版本会在你于会话中发出第一条消息后大约十分钟内到达，执行 `/reload-plugins` 或下次启动 Claude Code 后生效（[Keep plugins updated](https://code.claude.com/docs/en/plugins/install.md#keep-plugins-updated)）。
+
+**手动更新**：在 shell 里：
 
 ```
 claude plugin marketplace update token-chan
@@ -91,11 +95,11 @@ claude plugin update token-chan@token-chan
 - **缓存凉了。** 停顿时间超过提示缓存的寿命、且上下文中有 80k token 或更多时，她会告诉你下一条消息要花多少钱，并建议用 `/compact` 或开一个新会话。
 - **每日小贴士。** 每天一次，六条小贴士轮流出现：任务之间用 `/clear`、`/compact`、停顿与缓存、子代理、更便宜的模型、代理和机器人。
 - **对模型说一句。** 从 100k token 起，也会提醒 Claude 节省上下文：把繁重的阅读交给子代理，绝不整个读取大文件。
-- **缓存凉之前压缩。** 你离开一段 100k token 或更多的对话，一小时的提示缓存快要过期时：在过期前三分钟，趁读取还便宜，她会自己压缩对话。你回来时她会告诉你，并附上压缩前后的大小。Claude 正在回答、代理正在工作、或有问题在等你回答时，她不会压缩；每次停顿只压缩一次；五分钟的缓存从不压缩。只关掉本次会话：`/token-chan nocompact`。
+- **缓存凉之前压缩。** 你离开一段 100k token 或更多的对话，一小时的提示缓存快要过期；一旦过期，下一条消息就要为整段对话重新付费。对话较长时，Claude Code 会在你不在时自己压缩（它的 idle compaction：默认开启，从 200k token 起，或从 `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` 指定的值起），这时她就交给它。在它不会压缩的地方（idle compaction 或自动压缩已关闭，或对话介于她的 100k 和它的阈值之间），她会在缓存过期前三分钟、趁读取还便宜时，自己压缩对话。你回来时她会告诉你是谁压缩的，并附上压缩前后的大小。Claude 正在回答、代理正在工作、或有问题在等你回答时，她不会压缩；每次停顿只压缩一次；五分钟的缓存从不压缩。只关掉她在本次会话中的压缩：`/token-chan nocompact`；Claude Code 的压缩有自己的开关：`/config` 里的“Idle compaction”。
 - **“⇣ 压缩”按钮**，出现在会话太重和缓存凉了的提醒上。Claude 回答时按下，会在回答结束后立即压缩。
-- **每份摘要都保留什么。** 无论谁来压缩（你的 `/compact`、到达阈值或停顿之后的 Claude Code、还是她自己），摘要都会被要求保留：你的决定及原因、文件路径、未完成的任务和下一步、你要求记住或避免的事、确切的数字和命令。你写在 `/compact` 后面的话最优先。
-- **她省下了多少。** 统计 → “♡ 节省”（或 `/token-chan saved`）：她自己的压缩在本次会话、今天、7 天、30 天和全部时间里省下的美元和 token；会话统计和按天统计里也有一行“节省”。这是按 API 价格（`tools/prices.json`）的估算，不是账单。
-- **对应的图表。** 在那张表上方，用盲文点画出最近 30 天累计的折线图：灰色是没有她时你会花的钱，她的颜色是你实际花的钱；两条线之间的点阵就是她省下的。在手机上不显示。
+- **每份摘要都保留什么。** 无论谁来压缩（你的 `/compact`、到达阈值时或你不在时的 Claude Code、还是她自己），摘要都会被要求保留：你的决定及原因、文件路径、未完成的任务和下一步、你要求记住或避免的事、确切的数字和命令。Claude Code 提前写好的摘要也一样。你写在 `/compact` 后面的话最优先。
+- **压缩省下了多少。** 统计 → “♡ 节省”（或 `/token-chan saved`）：缓存凉之前的压缩在本次会话、今天、7 天、30 天和全部时间里省下的美元和 token。算进去的有她的压缩（包括“⇣ 压缩”按钮）和你不在时 Claude Code 的压缩。会话统计和按天统计里也有一行“节省”。这是按 API 价格（`tools/prices.json`，已对照 Anthropic 的价格表）的估算，不是账单。
+- **对应的图表。** 在那张表上方，用盲文点画出最近 30 天累计的折线图：灰色是不压缩时你会花的钱，她的颜色是你实际花的钱；两条线之间的点阵就是压缩省下的。在手机上不显示。
 - **猫耳模式。** 压缩之后，她会露出肉垫踩踩。
 
 ## 命令
@@ -105,9 +109,9 @@ claude plugin update token-chan@token-chan
 | `/token-chan` | 下一条小贴士 |
 | `/token-chan stats` | 本次会话的统计 |
 | `/token-chan days 30` | 最近几天的统计，来自会话日志 |
-| `/token-chan saved` | 她的压缩省下了多少 |
+| `/token-chan saved` | 压缩省下了多少（她的和你不在时 Claude Code 的） |
 | `/token-chan chart`、`/token-chan chart 14` | 30 天或指定天数（2 到 365）的节省图表 |
-| `/token-chan nocompact`、`/token-chan autocompact` | 在本次会话中停止或恢复缓存凉之前的压缩 |
+| `/token-chan nocompact`、`/token-chan autocompact` | 在本次会话中停止或恢复她在缓存凉之前的压缩 |
 | `/token-chan limit 200 100` | 会话从 200k token 起提醒太重，缓存从 100k 起提醒凉了 |
 | `/token-chan lang zh`、`lang ja`、`lang ru`、`lang es`、`lang en` | 她的语言，跨会话记住；只输入 `/token-chan lang` 会告诉你她现在说哪种语言 |
 | `/token-chan neko`、`term`、`sakura`、`cyber`、`theme` | 皮肤 |
@@ -129,7 +133,7 @@ claude plugin update token-chan@token-chan
 claude plugin test token-chan
 ```
 
-- `tests/compact.test.ts` 在模拟时钟上运行她的压缩：不用真的等一个小时。
+- `tests/compact.test.ts` 在模拟时钟上运行压缩：不用真的等一个小时。它检查：Claude Code 的 idle compaction 会动手的地方她交给它，不会动手的地方（已关闭或低于阈值）她自己压缩；Claude Code 的 idle compaction 也带上她的清单并算进“♡ 节省”；以及各模型的价格。
 - `tests/chart.test.ts` 检查盲文图表，并在每种界面上把它画在“♡ 节省”上方。
 - `tests/navigation.test.ts` 检查不变的数字、“← 返回”、显示路径的那条线和地图。
 - `tests/i18n.test.ts` 检查她的五种语言：默认英语、用命令和按钮切换、五种语言的每个词，以及每条译文都放得下她的显示宽度；日语和中文会在 80 列和 160 列下绘制，检查没有内容超出窗口，地图恰好在放得下的宽度出现。

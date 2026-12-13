@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { asChart, drawChart, plot, running, type Palette, type Segment } from '../hooks/chart'
 
-// «♡ Сэкономила»'s chart: the braille plot on its own, then drawn above the
+// «♡ Экономия»'s chart: the braille plot on its own, then drawn above the
 // note's table on each surface, then filled by `/token-chan chart`.
 
 // Colours by name, so a test can tell which part drew a cell.
@@ -185,13 +185,13 @@ test('chart: dollars on the axis, the dates under it, the legend, all within 66 
 
   const legend = lines.slice(9).join(' ')
 
-  expect(legend).toContain(`без Токен-тян ≈ $${Math.round(spent + saved)}`)
-  expect(legend).toContain(`с Токен-тян ≈ $${Math.round(spent)}`)
-  expect(legend).toContain(`сэкономила ≈ $${saved.toFixed(2)}`)
+  expect(legend).toContain(`без сжатий ≈ $${Math.round(spent + saved)}`)
+  expect(legend).toContain(`потрачено ≈ $${Math.round(spent)}`)
+  expect(legend).toContain(`экономия ≈ $${saved.toFixed(2)}`)
   // The marks carry the series' colours; the words keep the text's.
   expect(rows.slice(9).flat().some(one => one.color === 'W' && one.text.startsWith('━'))).toBe(true)
   expect(rows.slice(9).flat().some(one => one.color === 'S' && one.text.startsWith('━'))).toBe(true)
-  expect(rows.slice(9).flat().every(one => !/Токен-тян/.test(one.text) || one.color === 'T')).toBe(true)
+  expect(rows.slice(9).flat().every(one => !/сжатий|потрачено/.test(one.text) || one.color === 'T')).toBe(true)
 })
 
 test('asChart: a stored chart is read with fallbacks', () => {
@@ -231,11 +231,11 @@ const SAVINGS_NOTE = {
   mood: 'daily',
   anim: 'sparks',
   tag: 'экономия',
-  title: 'Токен-тян ♡ я сэкономила ≈ $15.12',
+  title: 'Токен-тян ♡ сжатия сэкономили ≈ $15.12',
   lines: ['30 дней: ≈ $15.12'],
   table: [
-    ['30 дней', '≈ $15.12 · 1.2 млн токенов — 4 сжатия Токен-тян, оценка'],
-    ['Вывод', 'сжимаю, пока Вас нет, — так дешевле'],
+    ['30 дней', '≈ $15.12 · 1.2 млн токенов — 4 сжатия, оценка'],
+    ['Вывод', 'сжатие до остывания кэша — так дешевле'],
     ['', 'по ценам API, это оценка, не счёт'],
   ],
   isStats: true,
@@ -249,7 +249,7 @@ const seeded = (on: On, kept: unknown) =>
     e.key === 'note' ? ({ value: { value: kept, version: 1 } } as never) : next(e),
   )
 
-test('«♡ Сэкономила» draws its chart above the table, on the terminal, the desktop and VS Code', async ($, on) => {
+test('«♡ Экономия» draws its chart above the table, on the terminal, the desktop and VS Code', async ($, on) => {
   engine(on, NOW)
   seeded(on, SAVINGS_NOTE)
   // The session loads her language from the store.
@@ -263,8 +263,9 @@ test('«♡ Сэкономила» draws its chart above the table, on the termi
       props: { hasSurvey: false },
     } as never)
 
-    expect((await ui.find({ type: 'Text', text: /без Токен-тян ≈ \$/ }))?.text).toContain('без Токен-тян')
-    expect((await ui.find({ type: 'Text', text: /сэкономила ≈ \$15\.12/ }))?.text).toContain('сэкономила')
+    expect((await ui.find({ type: 'Text', text: /без сжатий ≈ \$/ }))?.text).toContain('без сжатий')
+    expect((await ui.find({ type: 'Text', text: /^экономия ≈ \$/ }))?.text).toContain('экономия')
+    expect((await ui.find({ type: 'Text', text: /сжатия сэкономили ≈ \$15\.12/ }))?.text).toContain('сэкономили')
     expect((await ui.find({ type: 'Text', text: /нарастающим итогом/ }))?.text).toContain('за 30 дн.')
     // The table is still there under it.
     expect((await ui.find({ type: 'Text', text: /30 дней/ }))?.text).toContain('30 дней')
@@ -286,7 +287,7 @@ test('a phone keeps the table alone; an older note without a chart draws as befo
     props: { hasSurvey: false },
   } as never)
 
-  expect(await phone.find({ type: 'Text', text: /без Токен-тян/ })).toBe(undefined)
+  expect(await phone.find({ type: 'Text', text: /без сжатий/ })).toBe(undefined)
   expect((await phone.find({ type: 'Text', text: /30 дней/ }))?.text).toContain('30 дней')
   await phone.unmount()
 
@@ -301,7 +302,7 @@ test('a phone keeps the table alone; an older note without a chart draws as befo
     props: { hasSurvey: false },
   } as never)
 
-  expect(await ui.find({ type: 'Text', text: /без Токен-тян/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /без сжатий/ })).toBe(undefined)
   expect((await ui.find({ type: 'Text', text: /30 дней/ }))?.text).toContain('30 дней')
   await ui.unmount()
 })
@@ -349,7 +350,7 @@ test('/token-chan chart 14: fourteen days of the ledger and her savings, at once
   expect(first?.saved.slice(-3)).toEqual([1.5, 0, 0.5])
 })
 
-test('«♡ Сэкономила» pressed: the chart is redrawn in place once the journals are scanned', async ($, on) => {
+test('«♡ Экономия» pressed: the chart is redrawn in place once the journals are scanned', async ($, on) => {
   const w = engine(on, NOW, SAVED_DAYS)
 
   journals(on)
@@ -363,7 +364,7 @@ test('«♡ Сэкономила» pressed: the chart is redrawn in place once t
     props: { hasSurvey: false },
   } as never)
 
-  // Back from the session's statistics → «♡ Сэкономила», as the person presses them.
+  // Back from the session's statistics → «♡ Экономия», as the person presses them.
   await ui.press({ key: 'back' })
   await ui.press({ key: 'saved' })
 
@@ -373,10 +374,10 @@ test('«♡ Сэкономила» pressed: the chart is redrawn in place once t
   expect(charted.at(-1)?.chart?.spent.slice(-3)).toEqual([12, 8, 5])
   expect(charted.at(-1)?.chart?.days.length).toBe(30)
   // The same note, redrawn: her call is not shouted again.
-  expect(charted.at(-1)?.title ?? '').toContain('я сэкономила ≈ $2.00')
+  expect(charted.at(-1)?.title ?? '').toContain('сжатия сэкономили ≈ $2.00')
   expect((charted.at(-1) as { shoutId?: number } | null)?.shoutId).toBe(
     (charted[0] as { shoutId?: number } | null)?.shoutId,
   )
-  expect((await ui.find({ type: 'Text', text: /с Токен-тян ≈ \$25\.00/ }))?.text).toContain('с Токен-тян')
+  expect((await ui.find({ type: 'Text', text: /потрачено ≈ \$25\.00/ }))?.text).toContain('потрачено')
   await ui.unmount()
 })

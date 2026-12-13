@@ -2,8 +2,8 @@ import type { Chart, Lang } from '../types'
 import { DEFAULT_LANG, wordsOf } from './i18n'
 import { cellsOf, padStartCells } from './width'
 
-// The «♡ Сэкономила» chart: what would have been spent without her and what
-// was spent, as running totals by day, drawn in braille. A cell of the
+// The «♡ Экономия» chart: what would have been spent without the counted
+// compactions and what was spent, as running totals by day, drawn in braille. A cell of the
 // U+2800 block holds 2 × 4 dots, so 59 × 8 cells give 118 × 32 dots: fine
 // enough for a line, and plain text, so every surface that draws text draws
 // it. Nothing here reaches the engine: figures and a language come in, rows
@@ -14,7 +14,7 @@ export type Segment = { text: string; color: string; dim?: true }
 
 // The colours by part: the line of what was spent (it wins a cell both lines
 // cross), the line of what would have been, the dots of the gap between them
-// (what she saved), the axis, and the words.
+// (what compacting saved), the axis, and the words.
 export type Palette = { spent: string; without: string; gap: string; axis: string; text: string }
 
 // A size in character cells.

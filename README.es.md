@@ -9,9 +9,9 @@
 
 Un plugin para Claude Code: una chica neko kawaii que vive sobre la línea de
 entrada y te ayuda a gastar menos tokens. Te avisa cuando una sesión se vuelve
-pesada o cuando la caché de prompts se enfrió, compacta la conversación ella
-sola antes de que la caché caduque y te muestra cuánto te ahorró eso, con un
-gráfico.
+pesada o cuando la caché de prompts se enfrió, compacta la conversación antes
+de que la caché caduque allí donde Claude Code no lo hace solo, y te muestra
+cuánto ahorró compactar, con un gráfico.
 
 Está dibujada con los propios caracteres de la terminal y animada. **Habla
 cinco idiomas: inglés por defecto, y también ruso, español, japonés y chino.**
@@ -65,7 +65,16 @@ el nombre de la terminal. Ahí también van deseos y errores.
 ### Actualizar
 
 Las versiones nuevas salen aquí, en GitHub. Los marketplaces de terceros, como
-este, no se actualizan solos por defecto. En una terminal:
+este, no se actualizan solos por defecto.
+
+**Para que se actualice sola**, activa la actualización automática una vez: en
+una sesión, escribe `/plugin`, abre la pestaña **Marketplaces**, elige
+`token-chan` y activa auto-update. Así, una versión nueva llega en unos diez
+minutos después de tu primer mensaje en una sesión y se aplica tras
+`/reload-plugins` o el siguiente inicio de Claude Code
+([Keep plugins updated](https://code.claude.com/docs/en/plugins/install.md#keep-plugins-updated)).
+
+**Para actualizar a mano**, en una terminal:
 
 ```
 claude plugin marketplace update token-chan
@@ -90,7 +99,7 @@ qué números funcionan en ese momento.
 ♡ menú (su mensaje)
 ├ ≡ Estadísticas
 │ ├ Sesión · 7 · 14 · 30 días
-│ └ ♡ Ahorré (el gráfico)
+│ └ ♡ Ahorro (el gráfico)
 ├ ☼ Ajustes
 │ ├ skin · vista · cinta · aviso · mapa
 │ └ idioma
@@ -145,29 +154,39 @@ mensaje llega en el idioma nuevo.
   también cuide el contexto: delegar la lectura pesada y nunca leer archivos
   grandes enteros.
 - **Compactar antes de que se enfríe la caché.** Te alejas de una conversación
-  de 100 mil tokens o más y la caché de prompts de una hora está por caducar:
-  tres minutos antes, ella compacta la conversación sola, mientras leerla
-  todavía es barato. Cuando vuelves, te lo cuenta, con el tamaño de antes y de
-  después. Nunca mientras Claude responde, trabaja un agente o te espera una
-  pregunta; una vez por pausa; nunca con la caché de cinco minutos. Apagarlo
-  para una sesión: `/token-chan nocompact`.
+  de 100 mil tokens o más y la caché de prompts de una hora está por caducar;
+  una vez caducada, el próximo mensaje vuelve a pagar toda la conversación.
+  Claude Code compacta solo una conversación larga mientras no estás (su idle
+  compaction: activada por defecto, desde 200 mil tokens o lo que diga
+  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`), y ella se lo deja. Donde no lo hará
+  (idle compaction o la compactación automática apagadas, o una conversación
+  entre sus 100 mil y el umbral de Claude Code), ella compacta la conversación
+  tres minutos antes de que caduque la caché, mientras leerla todavía es
+  barato. Cuando vuelves, te cuenta quién compactó, con el tamaño de antes y
+  de después. Nunca mientras Claude responde, trabaja un agente o te espera
+  una pregunta; una vez por pausa; nunca con la caché de cinco minutos. Su
+  propia compactación, apagada para una sesión: `/token-chan nocompact`; la de
+  Claude Code tiene su propio interruptor, «Idle compaction» en `/config`.
 - **Un botón «⇣ Compactar»** en sus avisos de sesión pesada y de caché fría. Si
   lo pulsas mientras Claude responde, compacta en cuanto termina la respuesta.
 - **Lo que guarda cada resumen.** Quien sea que compacte (tu `/compact`, Claude
-  Code en su umbral o después de una pausa, o ella misma), al resumen se le
-  pide guardar tus decisiones y por qué, las rutas de los archivos, las tareas
-  abiertas y el próximo paso, lo que pediste recordar o evitar, las cifras
-  exactas y los comandos. Tus propias palabras después de `/compact` van
-  primero.
-- **Lo que ahorró.** Estadísticas → «♡ Ahorré» (o `/token-chan saved`): los
-  dólares y tokens que ahorraron sus propias compactaciones, en la sesión, hoy,
-  7 y 30 días y en total; también una fila «Ahorro» en las estadísticas de la
-  sesión y de los días. Una estimación a precios de la API
-  (`tools/prices.json`), no una factura.
+  Code en su umbral o mientras no estás, incluido el resumen que escribe por
+  adelantado, o ella misma), al resumen se le pide guardar tus decisiones y por
+  qué, las rutas de los archivos, las tareas abiertas y el próximo paso, lo que
+  pediste recordar o evitar, las cifras exactas y los comandos. Tus propias
+  palabras después de `/compact` van primero.
+- **Lo que ahorró compactar.** Estadísticas → «♡ Ahorro» (o `/token-chan
+  saved`): los dólares y tokens que ahorró compactar antes de que se enfriara
+  la caché, lo suyo (su «⇣ Compactar» incluido) y lo de Claude Code mientras
+  no estabas, en la sesión, hoy, 7 y 30 días y en total; también una fila
+  «Ahorro» en las estadísticas de la sesión y de los días. Una estimación a
+  precios de la API (`tools/prices.json`, cotejado con la lista de precios de
+  Anthropic), no una factura.
 - **Un gráfico de eso.** Sobre esa tabla, un gráfico de líneas en puntos
   braille de los últimos 30 días como totales acumulados: en gris lo que
-  habrías gastado sin ella, en su color lo que sí gastaste; el hueco punteado
-  entre las líneas es lo que ella ahorró. En el teléfono se omite.
+  habrías gastado sin compactar, en su color lo que sí gastaste; el hueco
+  punteado entre las líneas es lo que ahorró compactar. En el teléfono se
+  omite.
 - **Neko mimi mode.** Después de una compactación muestra sus patitas y amasa.
 
 ## Comandos
@@ -177,9 +196,9 @@ mensaje llega en el idioma nuevo.
 | `/token-chan` | el siguiente consejo |
 | `/token-chan stats` | las estadísticas de esta sesión |
 | `/token-chan days 30` | estadísticas de los últimos días, según los registros de sesiones |
-| `/token-chan saved` | lo que ahorraron sus compactaciones |
+| `/token-chan saved` | lo que ahorró compactar: lo suyo y lo de Claude Code mientras no estabas |
 | `/token-chan chart`, `/token-chan chart 14` | el gráfico de ahorro de 30 días o de los días indicados (de 2 a 365) |
-| `/token-chan nocompact`, `/token-chan autocompact` | dejar o volver a compactar antes de que se enfríe la caché, en esta sesión |
+| `/token-chan nocompact`, `/token-chan autocompact` | que ella deje o vuelva a compactar antes de que se enfríe la caché, en esta sesión |
 | `/token-chan limit 200 100` | avisar de una sesión pesada desde 200 mil tokens y de una caché fría desde 100 mil |
 | `/token-chan lang es`, `lang ru`, `lang ja`, `lang zh`, `lang en` | su idioma, recordado entre sesiones; `/token-chan lang` solo dice en cuál habla |
 | `/token-chan neko`, `term`, `sakura`, `cyber`, `theme` | skin |
@@ -205,10 +224,13 @@ se quedan en el almacenamiento local de Claude Code.
 claude plugin test token-chan
 ```
 
-- `tests/compact.test.ts` ejecuta su compactación con un reloj simulado: sin
-  esperar una hora.
+- `tests/compact.test.ts` ejecuta la compactación con un reloj simulado: sin
+  esperar una hora. Comprueba que ella deja la conversación a Claude Code
+  donde actuará su idle compaction, que la compacta ella misma donde no
+  (apagada o por debajo del umbral), que la idle compaction de Claude Code
+  guarda su lista y se cuenta en «♡ Ahorro», y los precios por modelo.
 - `tests/chart.test.ts` comprueba el gráfico braille y lo dibuja sobre
-  «♡ Ahorré» en cada superficie.
+  «♡ Ahorro» en cada superficie.
 - `tests/navigation.test.ts` comprueba los números que nunca cambian,
   «← Atrás», la línea que muestra el camino y el mapa.
 - `tests/i18n.test.ts` comprueba sus cinco idiomas: inglés por defecto, el

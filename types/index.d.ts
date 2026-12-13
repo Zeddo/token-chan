@@ -42,7 +42,7 @@ export type Note = {
   hidesIn?: number
   // The word in the rule above her message, in place of the one her mood picks.
   tag?: string
-  // «♡ Сэкономила»'s chart, drawn above its table; absent from older notes.
+  // «♡ Экономия»'s chart, drawn above its table; absent from older notes.
   chart?: Chart
   // The language she said it in, set when it is shown: her call, the rule's
   // word and the chart's legend follow it, while the menu follows the setting.
@@ -54,18 +54,20 @@ export type Note = {
 // or Chinese (Simplified).
 export type Lang = 'en' | 'ru' | 'es' | 'ja' | 'zh'
 
-// What «♡ Сэкономила»'s chart is drawn from: one point a calendar day, oldest
+// What «♡ Экономия»'s chart is drawn from: one point a calendar day, oldest
 // first, today last, in dollars at API prices. `spent` is the journals'
-// ledger's, `saved` her compactions'. Plain numbers, as the note is kept in
+// ledger's, `saved` the counted compactions'. Plain numbers, as the note is kept in
 // the session's state. `isSpentMissing` when the ledger could not be read.
 export type Chart = { days: string[]; spent: number[]; saved: number[]; isSpentMissing?: true }
 
-// The compaction she made on her own while the person was away, kept until
-// they are back: the sizes before and after, in tokens, and when.
-export type Slept = { before: number; after?: number; at: number }
+// The compaction made while the person was away, kept until they are back:
+// the sizes before and after, in tokens, and when; `by: 'claude'` when Claude
+// Code made it (its idle compaction), absent when she did.
+export type Slept = { before: number; after?: number; at: number; by?: 'claude' }
 
-// What her own compactions saved, an estimate at API prices: dollars, tokens
-// not read or written again (less the compactions' own), and how many.
+// What the counted compactions saved, an estimate at API prices: dollars,
+// tokens not read or written again (less the compactions' own), and how many.
+// Counted are hers and Claude Code's while the person is away.
 export type Saved = { usd: number; tokens: number; count: number }
 
 // How she is drawn: six dots a cell (sextant glyphs), or two (half blocks) for
@@ -110,9 +112,10 @@ declare module 'claude-code' {
       // Whether she compacts the conversation herself before the cache goes
       // cold; this session only.
       autoCompact: boolean
-      // Her compaction while the person was away, until she has told of it.
+      // The compaction made while the person was away, hers or Claude Code's,
+      // until she has told of it.
       slept: Slept | null
-      // What her compactions saved in this session.
+      // What the counted compactions saved in this session.
       savedSession: Saved
       // Whether the menu's map is drawn beside the band while the menu is walked.
       mapOn: boolean
