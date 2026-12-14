@@ -1,6 +1,6 @@
 {
   "name": "token-chan",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "A kawaii neko girl above the prompt who helps you spend fewer Claude Code tokens: warns of a heavy session and a cold prompt cache, keeps the prompt cache warm or compacts before it goes cold, shows what that saved and where your tokens go (tools, skills, sessions). Speaks English, Russian, Spanish, Japanese and Chinese",
   "author": { "name": "Zeddo", "url": "https://github.com/Zeddo" },
   "license": "MIT",
