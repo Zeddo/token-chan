@@ -342,6 +342,8 @@ const RU = {
     'Слева серый текст → не умеет, рисуем клетками.',
   ],
   photoAlt: '[этот терминал не рисует картинки]',
+  // Her picture in the desktop app, for a reader who cannot see it.
+  portraitAlt: 'Токен-тян: кошкодевочка с розовыми волосами и зелёными глазами',
   compactedTitle: 'умничка, сэмпай! Жамк-жамк~',
   // Why Claude Code's compaction while the person is away was not let run:
   // she had compacted the conversation in that pause already.
@@ -694,6 +696,7 @@ const EN: Words = {
   photoTitle: 'a real-pixel check',
   photoLines: ['A smooth pink ball with eyes on the left → images work.', 'Grey text on the left → no, I draw in cells.'],
   photoAlt: '[this terminal does not draw images]',
+  portraitAlt: 'Token-chan: a neko girl with pink hair and green eyes',
   compactedTitle: 'well done, senpai! Knead-knead~',
   compactedAlready: `${EN_NAME} already compacted this conversation while you were away.`,
   compactedLines: ['Chat compacted, its tail got shorter.', 'The tokens said thank you.'],
@@ -1035,6 +1038,7 @@ const ES: Words = {
     'Texto gris a la izquierda → no, dibujo con celdas.',
   ],
   photoAlt: '[esta terminal no dibuja imágenes]',
+  portraitAlt: 'Token-chan: una chica gata de pelo rosa y ojos verdes',
   compactedTitle: '¡bien hecho, senpai! Amasadito~',
   compactedAlready: `${ES_NAME} ya compactó esta charla en tu ausencia.`,
   compactedLines: ['Charla compactada, la cola quedó más corta.', 'Los tokens te dan las gracias.'],
@@ -1379,6 +1383,7 @@ const JA: Words = {
   photoTitle: '本物のピクセルのチェック',
   photoLines: ['左に目のあるピンクの玉 → 画像が使える。', '左に灰色の文字 → 使えないので、マスで描くね。'],
   photoAlt: '[このターミナルは画像を描けません]',
+  portraitAlt: 'トークンちゃん：ピンクの髪と緑の瞳のネコ娘',
   compactedTitle: 'えらいよ、せんぱい！ふみふみ〜',
   compactedAlready: `${JA_NAME}が不在中にもう圧縮したよ。`,
   compactedLines: ['会話を圧縮して、しっぽが短くなったよ。', 'トークンたちが、ありがとうって。'],
@@ -1702,6 +1707,7 @@ const ZH: Words = {
   photoTitle: '真实像素检测',
   photoLines: ['左边是带眼睛的粉色小球 → 能显示图片。', '左边是灰色文字 → 不能，我用格子画。'],
   photoAlt: '[这个终端不能显示图片]',
+  portraitAlt: 'Token酱：粉色头发、绿色眼睛的猫娘',
   compactedTitle: '干得好，前辈！踩踩奶～',
   compactedAlready: `${ZH_NAME}已经在你不在时压缩过这段对话了。`,
   compactedLines: ['对话压缩好了，尾巴变短了。', 'token 们说谢谢你。'],

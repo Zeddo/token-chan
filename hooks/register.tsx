@@ -27,6 +27,7 @@ import {
   type Row as MapRow,
 } from './map'
 import { DAY_MS, VIEW_DAYS, amount, dayOf, isView, reach, viewNote, type Ledger } from './pages'
+import { portrait, portraitSize } from './portrait'
 import { canvasOf, stretchOf, styleFor, terminalOf, type Terminal } from './terminal'
 import { cellOf, cellsOf, fitCells, padEndCells } from './width'
 
@@ -2861,7 +2862,8 @@ export const register: Register = on => {
       }
     }
 
-    // Her drawing is the terminal's; elsewhere, and after a fault, words alone.
+    // Her drawing: in the terminal's cells; in the desktop app a picture that
+    // moves by itself (portrait.ts); elsewhere, and after a fault, words alone.
     const draw = () => {
       if (shown.isPhoto === true) {
         return (
@@ -2871,6 +2873,30 @@ export const register: Register = on => {
             columns={24}
             rows={6}
             alt={her.photoAlt}
+          />
+        )
+      }
+
+      const table = $.ui.resolve(e)
+
+      if (e.surface === 'desktop' && !isFaulted && 'Svg' in table) {
+        const { Svg } = table
+        const size = isMini ? 'mini' : 'full'
+        const { width, height } = portraitSize(size)
+
+        return (
+          <Svg
+            key={`portrait-${size}`}
+            source={portrait({
+              mood: shown.mood,
+              anim: shown.anim ?? 'hearts',
+              skin: worn,
+              fat: shown.fat ?? 0,
+              size,
+            })}
+            alt={her.portraitAlt}
+            width={width}
+            height={height}
           />
         )
       }
@@ -3002,7 +3028,12 @@ export const register: Register = on => {
       // where the band says how wide it is: the way's rule fills them up to a
       // message's width, and a gloss shows only where it fits whole.
       const across = e.props.bodyColumns > 0 ? e.props.bodyColumns : (e.viewport?.columns ?? 0)
-      const seat = shown.isPhoto === true ? 24 : e.surface === 'terminal' && !isFaulted ? canvas.columns : 0
+      const seat =
+        shown.isPhoto === true
+          ? 24
+          : (e.surface === 'terminal' || e.surface === 'desktop') && !isFaulted
+            ? canvas.columns
+            : 0
       const room = across > 0 ? Math.min(TEXT_COLUMNS, across - 5 - seat) : TEXT_COLUMNS
       const nodes = tree.map(row => {
         const face = faceOf(row)

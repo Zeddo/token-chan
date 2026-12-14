@@ -60,6 +60,12 @@ if she looks wrong in yours, please
 [open an issue](https://github.com/Zeddo/token-chan/issues) with a screenshot
 and the terminal's name. Wishes and bugs go there too.
 
+**The desktop app.** In the Claude desktop app (the Code tab) she is a
+picture that moves by itself: she bobs, blinks, flicks an ear, sways her tail,
+her hair shimmers and hearts float up beside her, in each of her skins. Where
+the system asks for less motion she holds still. On the phone she shows her
+words alone.
+
 ### Update
 
 New versions come out here on GitHub. Third-party marketplaces like this one
@@ -328,6 +334,10 @@ claude plugin test token-chan
   environment, which drawing she picks in each, that your own choice wins and
   `auto` hands it back, that in shorter cells she keeps her proportions and
   never runs past the window, and that her menu is as tall as her picture.
+- `tests/portrait.test.ts` checks her picture in the desktop app: every tip,
+  size and skin fits what the app takes, each moving part (eyes, ear, paws,
+  tail, hair, what floats up) is there and holds still when less motion is
+  asked for, and her band draws the picture on the desktop alone.
 - `tests/pages.test.ts` checks the Tools, Skills and All sessions pages on a
   made-up `ledger.json`: their figures, that every row fits the band in all
   five languages, the way there through the menu and back, the commands, and

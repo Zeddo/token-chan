@@ -63,6 +63,12 @@ tuya se ve mal,
 [abre un issue](https://github.com/Zeddo/token-chan/issues) con una captura y
 el nombre de la terminal. Ahí también van deseos y errores.
 
+**La aplicación de escritorio.** En la aplicación de Claude (la pestaña Code)
+es un dibujo que se mueve solo: se balancea, parpadea, mueve una oreja, agita
+la cola, su pelo brilla y a su lado suben corazones, con cualquiera de sus
+skins. Si el sistema pide menos movimiento, se queda quieta. En el teléfono
+muestra solo sus palabras.
+
 ### Actualizar
 
 Las versiones nuevas salen aquí, en GitHub. Los marketplaces de terceros, como
@@ -340,6 +346,11 @@ claude plugin test token-chan
   entorno, qué dibujo elige en cada una, que tu propia elección manda y que
   `auto` se la devuelve, que en celdas más bajas conserva sus proporciones y
   nunca se sale de la ventana, y que su menú no es más alto que su dibujo.
+- `tests/portrait.test.ts` comprueba su dibujo en la aplicación de
+  escritorio: cada consejo, tamaño y skin cabe en lo que la aplicación acepta,
+  cada parte que se mueve (ojos, oreja, patitas, cola, pelo, lo que sube) está
+  ahí y se queda quieta cuando se pide menos movimiento, y solo el escritorio
+  dibuja la imagen.
 - `tests/pages.test.ts` comprueba las páginas Herramientas, Skills y Todas las
   sesiones con un `ledger.json` inventado: sus cifras, que cada fila cabe en
   la franja en los cinco idiomas, el camino hasta ellas por el menú y de
